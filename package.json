@@ -1,0 +1,88 @@
+{
+  "name": "sistema-finca-cafetera",
+  "version": "1.0.0",
+  "description": "Sistema de gestión para finca cafetera con cifrado local y actualizaciones automáticas",
+  "main": "electron/main.js",
+  "scripts": {
+    "dev:api": "node server/index.js",
+    "dev:web": "vite",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "electron:dev": "electron .",
+    "dist:win": "npm run build && electron-builder --win && node scripts/clean-release.js",
+    "publicar": "node scripts/publicar-actualizacion.js",
+    "config-git": "node scripts/guardar-config-git.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "build": {
+    "appId": "com.fincacafetera.gestion",
+    "productName": "Finca Cafetera",
+    "asar": true,
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "server/**/*",
+      "config/update.enc",
+      "build/icon.png",
+      "package.json",
+      "!src/**/*",
+      "!data/**/*",
+      "!release/**/*",
+      "!vite.config.mjs",
+      "!index.html"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Sais-gallego",
+        "repo": "gestion_finca"
+      }
+    ],
+    "nsis": {
+      "oneClick": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true,
+      "installerLanguages": [
+        "es"
+      ],
+      "installerSidebar": "build/installerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "shortcutName": "Finca Cafetera",
+      "uninstallDisplayName": "Finca Cafetera"
+    },
+    "directories": {
+      "output": "release"
+    }
+  },
+  "dependencies": {
+    "cors": "^2.8.6",
+    "electron-updater": "^6.8.11",
+    "express": "^5.3.0",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sql.js": "^1.17.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "vite": "^8.4.5"
+  }
+}

@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 280" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.9"/>
+      <stop offset="45%" stop-color="#dcfce7" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#bbf7d0" stop-opacity="0.6"/>
+    </linearGradient>
+    <linearGradient id="mtnBack" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3b8266" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#166534" stop-opacity="0.25"/>
+    </linearGradient>
+    <linearGradient id="mtnMid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#15803d" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#14532d" stop-opacity="0.2"/>
+    </linearGradient>
+    <linearGradient id="mtnFront" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#16a34a" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#f1f6f3" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="fadeBottom" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f1f6f3" stop-opacity="0"/>
+      <stop offset="68%" stop-color="#f1f6f3" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#f1f6f3" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient id="leafGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#4ade80"/>
+      <stop offset="100%" stop-color="#14532d"/>
+    </linearGradient>
+    <radialGradient id="cherryGrad" cx="35%" cy="30%" r="65%">
+      <stop offset="0%" stop-color="#fca5a5"/>
+      <stop offset="35%" stop-color="#dc2626"/>
+      <stop offset="100%" stop-color="#7f1d1d"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1400" height="280" fill="url(#sky)"/>
+  <circle cx="960" cy="48" r="110" fill="#fef9c3" opacity="0.45"/>
+
+  <!-- Distant Andes ridges -->
+  <path d="M0 160 Q220 80 460 135 T920 95 T1400 120 L1400 280 L0 280 Z" fill="url(#mtnBack)"/>
+  <path d="M0 190 Q280 115 580 165 T1120 110 T1400 145 L1400 280 L0 280 Z" fill="url(#mtnMid)"/>
+  <!-- Coffee plantation contour rows -->
+  <path d="M420 205 Q760 140 1140 175 T1400 165" fill="none" stroke="#166534" stroke-opacity="0.22" stroke-width="5" stroke-dasharray="14 8"/>
+  <path d="M480 225 Q820 160 1180 192 T1400 185" fill="none" stroke="#15803d" stroke-opacity="0.2" stroke-width="5" stroke-dasharray="12 8"/>
+  <path d="M0 215 Q360 160 720 198 T1400 175 L1400 280 L0 280 Z" fill="url(#mtnFront)"/>
+
+  <!-- Upper-right coffee branch & red cherries -->
+  <g transform="translate(1060, 12)">
+    <path d="M340 10 Q210 65 70 115" fill="none" stroke="#14532d" stroke-width="5" stroke-linecap="round"/>
+    <path d="M180 68 C140 20 85 20 65 62 C110 86 150 86 180 68 Z" fill="url(#leafGrad)"/>
+    <path d="M250 45 C215 -5 165 -5 145 35 C185 60 225 60 250 45 Z" fill="url(#leafGrad)"/>
+    <path d="M210 74 C245 115 295 110 315 70 C275 45 235 50 210 74 Z" fill="url(#leafGrad)"/>
+    <path d="M125 96 C155 135 205 130 220 95 C185 75 150 78 125 96 Z" fill="#15803d"/>
+    <!-- Red coffee cherries -->
+    <circle cx="176" cy="78" r="14" fill="url(#cherryGrad)"/>
+    <circle cx="198" cy="88" r="13" fill="url(#cherryGrad)"/>
+    <circle cx="164" cy="96" r="12" fill="url(#cherryGrad)"/>
+    <circle cx="238" cy="60" r="14" fill="url(#cherryGrad)"/>
+    <circle cx="256" cy="72" r="13" fill="url(#cherryGrad)"/>
+    <circle cx="222" cy="74" r="12" fill="url(#cherryGrad)"/>
+  </g>
+
+  <!-- Smooth bottom fade into app background -->
+  <rect width="1400" height="280" fill="url(#fadeBottom)"/>
+</svg>
