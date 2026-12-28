@@ -65,7 +65,7 @@ body {
 }
 
 .app-shell.is-desktop {
-  padding-top: 38px;
+  padding-top: 0;
 }
 
 .desktop-titlebar {
@@ -379,8 +379,8 @@ body {
 }
 
 .is-desktop .sidebar {
-  top: 38px;
-  height: calc(100vh - 38px);
+  top: 0;
+  height: 100vh;
 }
 
 .sidebar-decor-branch {
@@ -1314,7 +1314,7 @@ tbody tr:hover {
 }
 
 .is-desktop .modal-backdrop {
-  top: 38px;
+  top: 0;
 }
 
 .modal-card {

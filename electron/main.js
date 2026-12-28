@@ -203,22 +203,19 @@ async function startDesktopApp() {
     height: 850,
     minWidth: 380,
     minHeight: 620,
-    title: 'Finca Cafetera — Gestión Agrícola',
+    title: 'Finca Cafetera',
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
-    titleBarStyle: 'hidden',
-    titleBarOverlay: {
-      color: '#0a2218',
-      symbolColor: '#e2f5ea',
-      height: 38,
-    },
     autoHideMenuBar: true,
-    backgroundColor: '#f1f6f3',
+    fullscreenable: true,
+    backgroundColor: '#F6F4EF',
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
     },
   });
+
+  mainWindow.maximize();
 
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event, targetUrl) => {

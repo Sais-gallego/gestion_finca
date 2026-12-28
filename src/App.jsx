@@ -1475,8 +1475,6 @@ export default function App() {
 
   return (
     <div className={`app-shell ${appInfo.isDesktop ? 'is-desktop' : ''} ${activeTab === 'resumen' ? 'is-resumen' : ''}`}>
-      <DesktopTitlebar isDesktop={appInfo.isDesktop} />
-
       {/* CABECERA SUPERIOR NATIVA EN CELULAR (ANDROID / IPHONE) */}
       <header className="mobile-topbar">
         <div className="mobile-topbar-brand">
@@ -3421,71 +3419,28 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* 2. Contraseña opcional de acceso */}
+                  {/* 2. Descarga para Celular (QR) */}
                   <div className="panel" style={{ marginBottom: 0 }}>
                     <div className="panel-header">
                       <h3 className="panel-title">
-                        <ShieldCheck size={17} /> Contraseña opcional de la app
-                      </h3>
-                      <span className={`badge ${authState.lockEnabled ? 'badge-green' : 'badge-coffee'}`}>
-                        {authState.lockEnabled ? 'Activa' : 'Opcional (directa)'}
-                      </span>
-                    </div>
-
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
-                      <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                        Por defecto la aplicación abre <strong>directo sin pedir contraseña</strong>,
-                        mientras tus registros quedan guardados en este computador. Si deseas bloquear el acceso,
-                        puedes activar una clave aquí.
-                      </p>
-
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          onClick={() => setShowSecurityModal(true)}
-                        >
-                          {authState.lockEnabled ? <Lock size={15} /> : <Unlock size={15} />}
-                          {authState.lockEnabled ? 'Cambiar o desactivar contraseña' : 'Activar contraseña de acceso'}
-                        </button>
-                        {authState.lockEnabled && (
-                          <button type="button" className="btn btn-secondary" onClick={handleLogout}>
-                            <LogOut size={15} /> Bloquear ahora
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 3. Instalación en Celular (Android & iPhone) + Wi-Fi local */}
-                  <div className="panel" style={{ marginBottom: 0 }}>
-                    <div className="panel-header">
-                      <h3 className="panel-title">
-                        <Smartphone size={17} /> Celular (Android y iPhone)
+                        <Smartphone size={17} /> Descargar app en el celular
                       </h3>
                     </div>
 
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                      <div className="mobile-guide-card">
-                        <div>
-                          <strong>En Android (Chrome):</strong> Abre la app, toca <strong>⋮</strong> y
-                          elige <strong>«Agregar a pantalla principal»</strong> o <strong>«Instalar»</strong>.
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
+                      {appInfo.lanUrls && appInfo.lanUrls.length > 0 ? (
+                        <ApkQrCode url={`${appInfo.lanUrls[0]}/descargar/Finca-Cafetera.apk`} size={168} />
+                      ) : (
+                        <div className="mobile-guide-card" style={{ width: '100%' }}>
+                          Conecta tu PC y tu celular al mismo Wi-Fi para ver el código QR.
                         </div>
-                        <div style={{ marginTop: 6 }}>
-                          <strong>En iPhone (Safari):</strong> Toca <strong>Compartir</strong> y elige{' '}
-                          <strong>«Agregar a inicio»</strong>.
-                        </div>
+                      )}
+                      <div className="mobile-guide-card" style={{ width: '100%' }}>
+                        <div><strong>Cómo descargar:</strong></div>
+                        <div>1. Escanea el código QR con la cámara de tu celular.</div>
+                        <div>2. Toca <strong>Descargar</strong>.</div>
+                        <div>3. Abre el archivo y pulsa <strong>Instalar</strong>.</div>
                       </div>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => {
-                          refreshAppInfo();
-                          setShowMobileModal(true);
-                        }}
-                      >
-                        <Wifi size={15} /> Ver enlace Wi-Fi local
-                      </button>
                     </div>
                   </div>
 
@@ -3706,81 +3661,20 @@ export default function App() {
                 <X size={16} />
               </button>
             </div>
-            <div className="modal-body">
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                <div>
-                  <strong style={{ fontSize: 14 }}>Conexión por red Wi-Fi local</strong>
-                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                    Protegida con tu contraseña de administrador
-                  </div>
-                </div>
-                {appInfo.isLocalHost ? (
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${appInfo.mobileAccessEnabled ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() => handleToggleMobileAccess(!appInfo.mobileAccessEnabled)}
-                  >
-                    {appInfo.mobileAccessEnabled ? 'Activado' : 'Pausado'}
-                  </button>
-                ) : (
-                  <span className="badge badge-green">Conectado</span>
-                )}
-              </div>
-
-              {appInfo.lanUrls && appInfo.lanUrls.length > 0 ? (() => {
-                const apkUrl = `${appInfo.lanUrls[0]}/descargar/Finca-Cafetera.apk`;
-                return (
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
-                    <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', textAlign: 'center' }}>
-                      Escanea este código QR con la cámara de tu celular (mismo Wi-Fi) para descargar la app:
-                    </span>
-                    <ApkQrCode url={apkUrl} size={204} />
-                    <div className="lan-url-box" style={{ width: '100%' }}>
-                      <span>{apkUrl}</span>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => handleCopyUrl(apkUrl)}
-                      >
-                        {copiedUrl === apkUrl ? <Check size={14} color="#4C6444" /> : <Copy size={14} />}
-                        {copiedUrl === apkUrl ? 'Copiado' : 'Copiar'}
-                      </button>
-                    </div>
-                    {(syncCodeInput || syncCfg.syncCode) && (
-                      <div className="sync-code-box" style={{ width: '100%' }}>
-                        <div>
-                          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>
-                            CÓDIGO DE VERIFICACIÓN
-                          </div>
-                          <div className="sync-code-value">{syncCodeInput || syncCfg.syncCode}</div>
-                        </div>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => handleCopyUrl(syncCodeInput || syncCfg.syncCode)}
-                        >
-                          {copiedUrl === (syncCodeInput || syncCfg.syncCode) ? <Check size={14} color="#4C6444" /> : <Copy size={14} />}
-                          Copiar
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })() : (
-                <div className="mobile-guide-card">
-                  Conecta tu computador y tu celular a la misma red Wi-Fi para ver aquí el código QR de descarga.
+            <div className="modal-body" style={{ alignItems: 'center' }}>
+              {appInfo.lanUrls && appInfo.lanUrls.length > 0 ? (
+                <ApkQrCode url={`${appInfo.lanUrls[0]}/descargar/Finca-Cafetera.apk`} size={220} />
+              ) : (
+                <div className="mobile-guide-card" style={{ width: '100%' }}>
+                  Conecta tu computador y tu celular a la misma red Wi-Fi para ver el código QR.
                 </div>
               )}
 
-              {deferredInstallPrompt && (
-                <button type="button" className="btn btn-primary" onClick={handleInstallPwa}>
-                  <Download size={16} /> Instalar aplicación en este dispositivo
-                </button>
-              )}
-
-              <div className="mobile-guide-card">
-                <div><strong>En Android (Chrome):</strong> Abre el enlace, toca el menú <strong>⋮</strong> y elige <strong>«Agregar a pantalla principal»</strong> o <strong>«Instalar aplicación»</strong>.</div>
-                <div style={{ marginTop: 6 }}><strong>En iPhone (Safari):</strong> Abre el enlace, toca el botón <strong>Compartir</strong> y selecciona <strong>«Agregar a inicio»</strong>.</div>
+              <div className="mobile-guide-card" style={{ width: '100%' }}>
+                <div><strong>Cómo descargar:</strong></div>
+                <div style={{ marginTop: 6 }}>1. Escanea este código QR con la cámara de tu celular (mismo Wi-Fi).</div>
+                <div style={{ marginTop: 4 }}>2. Toca <strong>Descargar</strong>.</div>
+                <div style={{ marginTop: 4 }}>3. Abre el archivo y pulsa <strong>Instalar</strong>.</div>
               </div>
             </div>
           </div>
