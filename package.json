@@ -80,6 +80,7 @@
   "dependencies": {
     "@capacitor/android": "^9.2.1",
     "@capacitor/core": "^9.2.1",
+    "@capacitor/local-notifications": "^9.0.1",
     "cors": "^2.8.6",
     "electron-updater": "^6.8.11",
     "express": "^5.3.0",

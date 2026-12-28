@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
+import { LocalNotifications } from '@capacitor/local-notifications';
 import {
   Sprout,
   LayoutDashboard,
@@ -477,6 +478,50 @@ const APK_GITHUB_URL =
 const PC_GITHUB_RELEASES_URL =
   'https://github.com/Sais-gallego/gestion_finca/releases/latest';
 
+async function notifyAndroidUpcomingAbonos(alertas = []) {
+  try {
+    const isNative =
+      typeof window !== 'undefined' &&
+      Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+    if (!isNative || !Array.isArray(alertas)) return;
+
+    const upcoming = alertas.filter((a) => Number(a.dias_restantes) <= 7);
+    if (upcoming.length === 0) return;
+
+    const perm = await LocalNotifications.requestPermissions();
+    if (perm.display !== 'granted') return;
+
+    const summaryKey = upcoming
+      .map((a) => `${a.lote}:${a.proximo_abono}:${a.dias_restantes}`)
+      .sort()
+      .join('|');
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const cacheKey = `fc_android_notif_${todayKey}`;
+    if (localStorage.getItem(cacheKey) === summaryKey) return;
+
+    const lines = upcoming.slice(0, 4).map((a) => {
+      const d = Number(a.dias_restantes);
+      if (d < 0) return `${a.lote}: vencido hace ${Math.abs(d)} d`;
+      if (d === 0) return `${a.lote}: toca abonar HOY`;
+      return `${a.lote}: falta(n) ${d} día(s)`;
+    });
+
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          id: 1001,
+          title: 'Recordatorio de Abonado — Finca Cafetera',
+          body: lines.join(' · '),
+          schedule: { at: new Date(Date.now() + 1500) },
+        },
+      ],
+    });
+    localStorage.setItem(cacheKey, summaryKey);
+  } catch {
+    // Ignorar si el dispositivo bloquea notificaciones
+  }
+}
+
 function ApkQrCode({ url, size = 196 }) {
   const canvasRef = useRef(null);
   useEffect(() => {
@@ -693,6 +738,7 @@ export default function App() {
       ]);
       if (seq !== loadSeqRef.current) return;
       setResumen(resData);
+      notifyAndroidUpcomingAbonos(resData?.alertas_abonado || []);
       setTrabajadores(trabData);
       setRecolecciones(recData);
       setVentas(venData);
@@ -3167,7 +3213,7 @@ export default function App() {
                           placeholder="Ej. 960000"
                         />
                       </div>
-                      <div className="field">
+                      <div className="field field-span-2">
                         <label>Notas</label>
                         <input
                           type="text"

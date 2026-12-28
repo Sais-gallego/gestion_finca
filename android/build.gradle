@@ -24,6 +24,15 @@ allprojects {
     }
 }
 
+subprojects {
+    afterEvaluate { project ->
+        if (project.hasProperty('android') && project.extensions.findByName('java') != null) {
+            def currentMajor = JavaVersion.current().majorVersion.toInteger()
+            project.java.toolchain.languageVersion.set(JavaLanguageVersion.of(currentMajor))
+        }
+    }
+}
+
 task clean(type: Delete) {
     delete rootProject.buildDir
 }
