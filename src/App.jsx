@@ -472,6 +472,11 @@ function DesktopTitlebar({ isDesktop }) {
   );
 }
 
+const APK_GITHUB_URL =
+  'https://github.com/Sais-gallego/gestion_finca/raw/main/server/mobile/Finca-Cafetera.apk';
+const PC_GITHUB_RELEASES_URL =
+  'https://github.com/Sais-gallego/gestion_finca/releases/latest';
+
 function ApkQrCode({ url, size = 196 }) {
   const canvasRef = useRef(null);
   useEffect(() => {
@@ -1558,7 +1563,7 @@ export default function App() {
                 setShowMobileModal(true);
               }}
             >
-              <Smartphone size={13} /> Usar en celular (Wi-Fi)
+              <Smartphone size={13} /> Descargar en celular
             </button>
             {appInfo.isDesktop && (
               <button
@@ -3428,13 +3433,7 @@ export default function App() {
                     </div>
 
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
-                      {appInfo.lanUrls && appInfo.lanUrls.length > 0 ? (
-                        <ApkQrCode url={`${appInfo.lanUrls[0]}/descargar/Finca-Cafetera.apk`} size={168} />
-                      ) : (
-                        <div className="mobile-guide-card" style={{ width: '100%' }}>
-                          Conecta tu PC y tu celular al mismo Wi-Fi para ver el código QR.
-                        </div>
-                      )}
+                      <ApkQrCode url={APK_GITHUB_URL} size={172} />
                       <div className="mobile-guide-card" style={{ width: '100%' }}>
                         <div><strong>Cómo descargar:</strong></div>
                         <div>1. Escanea el código QR con la cámara de tu celular.</div>
@@ -3474,6 +3473,14 @@ export default function App() {
                           <RefreshCw size={15} /> Buscar actualizaciones
                         </button>
                       )}
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => handleCopyUrl(PC_GITHUB_RELEASES_URL)}
+                      >
+                        {copiedUrl === PC_GITHUB_RELEASES_URL ? <Check size={15} color="#4C6444" /> : <Download size={15} />}
+                        {copiedUrl === PC_GITHUB_RELEASES_URL ? 'Enlace de PC copiado' : 'Copiar enlace para descargar en PC'}
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -3662,17 +3669,11 @@ export default function App() {
               </button>
             </div>
             <div className="modal-body" style={{ alignItems: 'center' }}>
-              {appInfo.lanUrls && appInfo.lanUrls.length > 0 ? (
-                <ApkQrCode url={`${appInfo.lanUrls[0]}/descargar/Finca-Cafetera.apk`} size={220} />
-              ) : (
-                <div className="mobile-guide-card" style={{ width: '100%' }}>
-                  Conecta tu computador y tu celular a la misma red Wi-Fi para ver el código QR.
-                </div>
-              )}
+              <ApkQrCode url={APK_GITHUB_URL} size={220} />
 
               <div className="mobile-guide-card" style={{ width: '100%' }}>
                 <div><strong>Cómo descargar:</strong></div>
-                <div style={{ marginTop: 6 }}>1. Escanea este código QR con la cámara de tu celular (mismo Wi-Fi).</div>
+                <div style={{ marginTop: 6 }}>1. Escanea este código QR con la cámara de tu celular.</div>
                 <div style={{ marginTop: 4 }}>2. Toca <strong>Descargar</strong>.</div>
                 <div style={{ marginTop: 4 }}>3. Abre el archivo y pulsa <strong>Instalar</strong>.</div>
               </div>
