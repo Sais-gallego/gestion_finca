@@ -112,7 +112,7 @@ function setupAutoUpdater() {
       type: 'question',
       title: 'Actualización lista',
       message: `La versión ${info.version} ya está lista para instalarse.`,
-      detail: 'Tus datos cifrados de la finca se mantienen intactos. ¿Deseas reiniciar ahora para aplicar la actualización?',
+      detail: 'Todos tus datos de la finca se mantienen intactos. ¿Deseas reiniciar ahora para aplicar la actualización?',
       buttons: ['Reiniciar e instalar ahora', 'Más tarde'],
       defaultId: 0,
       cancelId: 1,
@@ -125,13 +125,24 @@ function setupAutoUpdater() {
   autoUpdater.on('error', (err) => {
     if (manualCheckPending) {
       manualCheckPending = false;
-      showSafeMessageBox({
-        type: 'warning',
-        title: 'No se pudo buscar actualizaciones',
-        message: 'Verifica tu conexión a internet o la configuración del servidor de actualizaciones.',
-        detail: err?.message || '',
-        buttons: ['Aceptar'],
-      });
+      const msg = String(err?.message || '');
+      const noReleaseYet = /no published versions|404|cannot find latest/i.test(msg);
+      if (noReleaseYet) {
+        showSafeMessageBox({
+          type: 'info',
+          title: 'Estás al día',
+          message: 'No hay actualizaciones nuevas por ahora.',
+          detail: `Ya tienes la versión más reciente (${app.getVersion()}).`,
+          buttons: ['Aceptar'],
+        });
+      } else {
+        showSafeMessageBox({
+          type: 'info',
+          title: 'No se pudo revisar ahora',
+          message: 'Revisa tu conexión a internet e intenta de nuevo más tarde.',
+          buttons: ['Aceptar'],
+        });
+      }
     }
   });
 }
