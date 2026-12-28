@@ -2607,3 +2607,77 @@ tbody tr:hover {
   opacity: 0.72;
   cursor: wait;
 }
+
+
+/* ==========================================================================
+   PULIDO FINAL — SCROLLBARS ORGÁNICOS Y EXPERIENCIA TÁCTIL MÓVIL
+   ========================================================================== */
+html {
+  scroll-behavior: smooth;
+}
+
+/* Scrollbar elegante en tablas de escritorio */
+.table-wrap::-webkit-scrollbar,
+.settings-grid::-webkit-scrollbar,
+.autocomplete-list::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.table-wrap::-webkit-scrollbar-track,
+.settings-grid::-webkit-scrollbar-track,
+.autocomplete-list::-webkit-scrollbar-track {
+  background: #F6F4EF;
+  border-radius: 999px;
+}
+
+.table-wrap::-webkit-scrollbar-thumb,
+.settings-grid::-webkit-scrollbar-thumb,
+.autocomplete-list::-webkit-scrollbar-thumb {
+  background: #CABA9C;
+  border-radius: 999px;
+  border: 2px solid #F6F4EF;
+}
+
+.table-wrap::-webkit-scrollbar-thumb:hover,
+.settings-grid::-webkit-scrollbar-thumb:hover,
+.autocomplete-list::-webkit-scrollbar-thumb:hover {
+  background: #8A6240;
+}
+
+@media (max-width: 768px) {
+  .mobile-topbar {
+    padding: max(12px, env(safe-area-inset-top)) 16px 12px;
+  }
+
+  .mobile-nav {
+    padding: 6px 6px max(10px, env(safe-area-inset-bottom));
+    box-shadow: 0 -6px 20px rgba(16, 40, 32, 0.08);
+  }
+
+  .mobile-nav-btn:active,
+  .btn:active,
+  .mobile-icon-btn:active {
+    transform: scale(0.96);
+  }
+
+  .btn-primary {
+    min-height: 48px;
+  }
+
+  table.responsive-table tbody tr {
+    background: #FFFFFF;
+    border-color: #E8E3D9;
+    border-left: 3px solid #4C6444;
+    padding: 13px 14px;
+    box-shadow: 0 3px 12px -4px rgba(77, 45, 24, 0.08);
+  }
+
+  .panel {
+    box-shadow: 0 2px 10px -2px rgba(77, 45, 24, 0.06);
+  }
+
+  .main-content {
+    padding: 14px 12px calc(92px + env(safe-area-inset-bottom));
+  }
+}
