@@ -125,10 +125,33 @@ export async function unpackPayload(encodedStr, syncCode) {
   return JSON.parse(new TextDecoder().decode(plainBytes));
 }
 
+export function getOrCreateDeviceId() {
+  try {
+    let id = localStorage.getItem('fc_device_id');
+    if (!id) {
+      id =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `dev-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      localStorage.setItem('fc_device_id', id);
+    }
+    return id;
+  } catch {
+    return 'dev-local';
+  }
+}
+
 export function loadLocalSyncConfig() {
   try {
     const raw = localStorage.getItem(SYNC_CFG_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        deviceId: getOrCreateDeviceId(),
+        deviceName: 'Celular',
+        ...parsed,
+      };
+    }
   } catch {
     // Ignore storage errors
   }
@@ -136,6 +159,8 @@ export function loadLocalSyncConfig() {
     syncCode: '',
     enabled: true,
     lastSyncAt: null,
+    deviceId: getOrCreateDeviceId(),
+    deviceName: 'Celular',
     supabaseUrl: DEFAULT_SUPABASE_URL,
     supabaseKey: DEFAULT_SUPABASE_KEY,
   };
@@ -475,11 +500,21 @@ export async function syncMobileWithSupabase(syncCodeOverride = '') {
     'Content-Type': 'application/json',
   };
 
-  // 1. Subir cola offline pendiente del celular -> PC
+  // 1. Subir cola offline pendiente del celular -> PC (o latido cada 30s para mostrar que está en línea)
   const queue = getOfflineQueue();
   let pushedCount = 0;
-  if (queue.length > 0) {
-    const packed = await packPayload({ ops: queue, sentAt: new Date().toISOString() }, syncCode);
+  const lastHb = Number(localStorage.getItem('fc_last_hb_ts') || 0);
+  const needsHeartbeat = Date.now() - lastHb > 30000;
+  if (queue.length > 0 || needsHeartbeat) {
+    const packed = await packPayload(
+      {
+        ops: queue,
+        deviceId: cfg.deviceId || getOrCreateDeviceId(),
+        deviceName: String(cfg.deviceName || 'Celular').trim().slice(0, 60) || 'Celular',
+        sentAt: new Date().toISOString(),
+      },
+      syncCode
+    );
     const pushRes = await fetch(restBase, {
       method: 'POST',
       headers: { ...headers, Prefer: 'return=minimal' },
@@ -494,12 +529,13 @@ export async function syncMobileWithSupabase(syncCodeOverride = '') {
       throw new Error(`No se pudieron subir los cambios (${pushRes.status}).`);
     }
     pushedCount = queue.length;
-    saveOfflineQueue([]);
+    if (queue.length > 0) saveOfflineQueue([]);
+    localStorage.setItem('fc_last_hb_ts', String(Date.now()));
   }
 
-  // 2. Descargar snapshot cifrado enviado desde el PC y eliminarlo de Supabase al terminar
+  // 2. Descargar último snapshot enviado desde el PC (SIN eliminarlo para que otros celulares también lo reciban)
   const pullRes = await fetch(
-    `${restBase}?room_hash=eq.${roomHash}&target=eq.mobile&select=id,payload_enc,created_at&order=created_at.desc`,
+    `${restBase}?room_hash=eq.${roomHash}&target=eq.mobile&select=id,payload_enc,created_at&order=created_at.desc&limit=1`,
     { method: 'GET', headers }
   );
   if (!pullRes.ok) {
@@ -510,16 +546,12 @@ export async function syncMobileWithSupabase(syncCodeOverride = '') {
 
   if (rows.length > 0) {
     const latest = rows[0];
-    const snap = await unpackPayload(latest.payload_enc, syncCode);
-    saveOfflineSnapshot(snap);
-    pulledSnapshot = true;
-
-    // Eliminar todos los snapshots descargados en Supabase para no almacenar datos allí
-    for (const row of rows) {
-      await fetch(`${restBase}?id=eq.${encodeURIComponent(row.id)}`, {
-        method: 'DELETE',
-        headers,
-      });
+    const lastApplied = localStorage.getItem('fc_last_snap_id');
+    if (latest.id !== lastApplied) {
+      const snap = await unpackPayload(latest.payload_enc, syncCode);
+      saveOfflineSnapshot(snap);
+      localStorage.setItem('fc_last_snap_id', String(latest.id));
+      pulledSnapshot = true;
     }
   }
 

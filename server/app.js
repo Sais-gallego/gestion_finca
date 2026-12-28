@@ -26,6 +26,8 @@ const {
   normalizeSyncCode,
   generateSyncCode,
   syncPcWithSupabase,
+  getConnectedDevices,
+  removeConnectedDevice,
 } = require('./supabase-relay');
 
 function getLanUrls(port) {
@@ -181,6 +183,15 @@ function createExpressApp(db, { distDir, appMeta } = {}) {
 
   app.get('/api/sync/config', (req, res) => {
     res.json(getSyncSettings());
+  });
+
+  app.get('/api/sync/devices', (req, res) => {
+    res.json({ devices: getConnectedDevices(db) });
+  });
+
+  app.delete('/api/sync/devices/:deviceId', (req, res) => {
+    const devices = removeConnectedDevice(db, req.params.deviceId);
+    res.json({ ok: true, devices });
   });
 
   app.post('/api/sync/config', (req, res) => {

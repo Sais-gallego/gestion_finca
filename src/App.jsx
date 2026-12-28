@@ -43,7 +43,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, setCsrfToken } from './api';
-import { getOfflineQueue } from './offline-sync';
+import { getOfflineQueue, loadLocalSyncConfig, saveLocalSyncConfig } from './offline-sync';
 import logoFinca from './assets/recursos/logo_finca.png';
 
 function getLocalToday() {
@@ -580,6 +580,8 @@ export default function App() {
   const [syncCfg, setSyncCfg] = useState({ syncCode: '', enabled: true, lastSyncAt: null });
   const [syncCodeInput, setSyncCodeInput] = useState('');
   const [editingSyncCode, setEditingSyncCode] = useState(false);
+  const [connectedDevices, setConnectedDevices] = useState([]);
+  const [deviceNameInput, setDeviceNameInput] = useState(() => loadLocalSyncConfig().deviceName || 'Celular');
   const [payingRecId, setPayingRecId] = useState(null);
   const [syncing, setSyncing] = useState(false);
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
@@ -756,6 +758,9 @@ export default function App() {
         }));
       }
       refreshAppInfo();
+      if (isLocalHostRef.current) {
+        api.getSyncDevices().then((d) => setConnectedDevices(Array.isArray(d?.devices) ? d.devices : [])).catch(() => {});
+      }
       if (!silent) {
         scheduleAutoSync(1200);
       }
@@ -3456,6 +3461,100 @@ export default function App() {
                               <Trash2 size={15} /> Eliminar
                             </button>
                           </div>
+
+                          {appInfo.isDesktop ? (
+                            <div style={{ marginTop: 6, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+                              <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text)', marginBottom: 8 }}>
+                                Celulares conectados ({connectedDevices.length})
+                              </div>
+                              {connectedDevices.length === 0 ? (
+                                <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                                  Aún no se ha conectado ningún celular con este código.
+                                </div>
+                              ) : (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                  {connectedDevices.map((dev) => {
+                                    const minsAgo = dev.lastSeen
+                                      ? Math.max(0, Math.round((Date.now() - new Date(dev.lastSeen).getTime()) / 60000))
+                                      : 999;
+                                    const onlineNow = minsAgo <= 2;
+                                    return (
+                                      <div
+                                        key={dev.deviceId}
+                                        style={{
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'space-between',
+                                          gap: 8,
+                                          padding: '8px 11px',
+                                          borderRadius: 11,
+                                          background: 'var(--surface-alt)',
+                                          border: '1px solid var(--border)',
+                                          fontSize: 13,
+                                        }}
+                                      >
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                          <Smartphone size={15} color="#4C6444" />
+                                          <div>
+                                            <div style={{ fontWeight: 600 }}>{dev.deviceName || 'Celular'}</div>
+                                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                                              {onlineNow ? 'En línea ahora' : `Hace ${minsAgo} min`}
+                                            </div>
+                                          </div>
+                                        </div>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                          <span className={`badge ${onlineNow ? 'badge-green' : 'badge-coffee'}`}>
+                                            {onlineNow ? 'En línea' : 'Inactivo'}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            className="btn btn-danger-ghost btn-sm"
+                                            title="Quitar celular de la lista"
+                                            onClick={async () => {
+                                              try {
+                                                const r = await api.removeSyncDevice(dev.deviceId);
+                                                setConnectedDevices(r.devices || []);
+                                              } catch {
+                                                // Ignore
+                                              }
+                                            }}
+                                          >
+                                            <Trash2 size={14} />
+                                          </button>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="field" style={{ marginTop: 6 }}>
+                              <label htmlFor="device-name-input">Nombre de este celular (visible en el PC)</label>
+                              <div style={{ display: 'flex', gap: 8 }}>
+                                <input
+                                  id="device-name-input"
+                                  type="text"
+                                  value={deviceNameInput}
+                                  onChange={(e) => setDeviceNameInput(e.target.value)}
+                                  placeholder="Ej. Celular de Carlos"
+                                />
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary"
+                                  onClick={() => {
+                                    const name = (deviceNameInput || 'Celular').trim().slice(0, 60);
+                                    saveLocalSyncConfig({ deviceName: name });
+                                    localStorage.removeItem('fc_last_hb_ts');
+                                    scheduleAutoSync(200);
+                                    showNotice('success', 'Nombre guardado.');
+                                  }}
+                                >
+                                  Guardar
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </>
                       ) : (
                         <>

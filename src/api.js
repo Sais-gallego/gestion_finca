@@ -130,6 +130,13 @@ export const api = {
     }
     return syncMobileWithSupabase(syncCodeOverride);
   },
+  getSyncDevices: () =>
+    withOfflineRead(
+      () => request('/sync/devices'),
+      () => ({ devices: [] })
+    ),
+  removeSyncDevice: (deviceId) =>
+    request(`/sync/devices/${encodeURIComponent(deviceId)}`, { method: 'DELETE' }),
   cacheSnapshotFromServer: (data) => {
     if (data && typeof data === 'object') {
       saveOfflineSnapshot({

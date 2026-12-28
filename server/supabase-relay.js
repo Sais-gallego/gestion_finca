@@ -318,6 +318,42 @@ function applyMobileOp(db, op) {
   }
 }
 
+function getConnectedDevices(db) {
+  try {
+    const row = db.get("SELECT valor FROM configuracion WHERE clave = 'connected_devices'");
+    const list = row?.valor ? JSON.parse(row.valor) : [];
+    return Array.isArray(list)
+      ? list.sort((a, b) => String(b.lastSeen || '').localeCompare(String(a.lastSeen || '')))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordConnectedDevice(db, info) {
+  const deviceId = String(info?.deviceId || '').trim().slice(0, 80);
+  if (!deviceId) return;
+  const deviceName = String(info?.deviceName || 'Celular').trim().slice(0, 60) || 'Celular';
+  const lastSeen = info?.lastSeen || new Date().toISOString();
+  const list = getConnectedDevices(db).filter((d) => d.deviceId !== deviceId);
+  list.unshift({ deviceId, deviceName, lastSeen });
+  const trimmed = list.slice(0, 30);
+  db.run(
+    "INSERT INTO configuracion (clave, valor) VALUES ('connected_devices', ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
+    JSON.stringify(trimmed)
+  );
+}
+
+function removeConnectedDevice(db, deviceId) {
+  const id = String(deviceId || '').trim();
+  const next = getConnectedDevices(db).filter((d) => d.deviceId !== id);
+  db.run(
+    "INSERT INTO configuracion (clave, valor) VALUES ('connected_devices', ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
+    JSON.stringify(next)
+  );
+  return next;
+}
+
 function buildPcSnapshot(db) {
   return {
     v: 1,
@@ -364,6 +400,13 @@ async function syncPcWithSupabase(
 
   for (const row of incoming) {
     const decoded = unpackPayload(row.payload_enc, normCode);
+    if (decoded?.deviceId) {
+      recordConnectedDevice(db, {
+        deviceId: decoded.deviceId,
+        deviceName: decoded.deviceName || 'Celular',
+        lastSeen: new Date().toISOString(),
+      });
+    }
     const ops = Array.isArray(decoded?.ops) ? decoded.ops : [];
     if (ops.length > 0) {
       db.transaction(() => {
@@ -429,4 +472,6 @@ module.exports = {
   unpackPayload,
   buildPcSnapshot,
   syncPcWithSupabase,
+  getConnectedDevices,
+  removeConnectedDevice,
 };
