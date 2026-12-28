@@ -104,7 +104,7 @@ const TABS = [
     id: 'ventas',
     label: 'Ventas',
     shortLabel: 'Ventas',
-    subtitle: 'Facturación de pergamino, pasilla o cereza por comprador y modalidad',
+    subtitle: 'Registra el café que vendiste y cómo te lo pagaron',
     icon: ShoppingBag,
   },
   {
@@ -765,7 +765,7 @@ export default function App() {
         setLoading(false);
       }
     } catch (err) {
-      setAccessBlockedMsg(err.message || 'No se pudo conectar con el servidor local.');
+      setAccessBlockedMsg(err.message || 'No se pudo abrir la aplicación. Intenta cerrarla y volverla a abrir.');
       setLoading(false);
     }
   }
@@ -907,7 +907,7 @@ export default function App() {
       const saved = await api.saveSyncConfig({ syncCode: code, enabled: nextEnabled });
       setSyncCfg(saved);
       setSyncCodeInput(saved.syncCode || code);
-      showNotice('success', 'Configuración de sincronización guardada.');
+      showNotice('success', 'Código guardado.');
     } catch (err) {
       showNotice('error', err.message);
     }
@@ -931,7 +931,7 @@ export default function App() {
       setSyncCfg((prev) => ({ ...prev, syncCode: code, lastSyncAt: res.lastSyncAt || new Date().toISOString() }));
       setPendingQueueCount(getOfflineQueue().length);
       if (!silent) {
-        showNotice('success', 'Cambios sincronizados.');
+        showNotice('success', 'Todo actualizado.');
       }
       loadAll(desde, hasta, { silent: true });
     } catch (err) {
@@ -1056,7 +1056,7 @@ export default function App() {
   async function handlePagarRecoleccion(id) {
     try {
       await api.pagarRecoleccion(id, { metodo: 'Efectivo', registrar_egreso: true });
-      showNotice('success', 'Recolección marcada como pagada y registrada en egresos.');
+      showNotice('success', 'Recolección marcada como pagada y anotada en gastos.');
       loadAll();
     } catch (err) {
       showNotice('error', err.message);
@@ -1099,7 +1099,7 @@ export default function App() {
         showNotice('success', 'Movimiento actualizado.');
       } else {
         await api.createMovimiento(nuevoMov);
-        showNotice('success', `${nuevoMov.tipo === 'ingreso' ? 'Ingreso' : 'Egreso'} registrado.`);
+        showNotice('success', `${nuevoMov.tipo === 'ingreso' ? 'Entrada' : 'Salida'} guardada.`);
       }
       setNuevoMov((prev) => ({ ...prev, concepto: '', monto: '', tercero: '', notas: '' }));
       loadAll();
@@ -2231,7 +2231,7 @@ export default function App() {
                         />
                       </div>
                       <div className="field">
-                        <label>Devengado estimado</label>
+                        <label>Total a pagar</label>
                         <input
                           type="text"
                           disabled
@@ -2297,7 +2297,7 @@ export default function App() {
                             <th>Trabajador</th>
                             <th>Lote</th>
                             <th className="num">Kilos</th>
-                            <th className="num">Devengado</th>
+                            <th className="num">Total a pagar</th>
                             <th>Estado</th>
                             <th>Acciones</th>
                           </tr>
@@ -2309,7 +2309,7 @@ export default function App() {
                               <td data-label="Trabajador"><strong>{r.trabajador_nombre}</strong></td>
                               <td data-label="Lote">{r.lote}</td>
                               <td data-label="Kilos" className="num">{formatKg(r.kilos)}</td>
-                              <td data-label="Devengado" className="num">
+                              <td data-label="Total a pagar" className="num">
                                 <strong>{formatCOP(r.total_pagar)}</strong>
                               </td>
                               <td data-label="Estado">
@@ -2563,7 +2563,7 @@ export default function App() {
                               <td data-label="Tipo"><strong>{v.tipo_cafe}</strong></td>
                               <td data-label="Kilos" className="num">{formatKg(v.kilos)}</td>
                               <td data-label="Total" className="num"><strong>{formatCOP(v.total)}</strong></td>
-                              <td data-label="Modalidad">
+                              <td data-label="Cómo se vendió">
                                 <div>
                                   <span className="badge badge-coffee">{v.modalidad}</span>
                                   {v.comprador && (
@@ -2649,7 +2649,7 @@ export default function App() {
                   <div className="panel-header">
                     <h3 className="panel-title">
                       {editMovId ? <Pencil size={17} /> : <Plus size={18} />}
-                      {editMovId ? 'Editar movimiento' : 'Registrar ingreso o egreso'}
+                      {editMovId ? 'Editar movimiento' : 'Registrar entrada o salida'}
                     </h3>
                     {editMovId && (
                       <button
@@ -2679,7 +2679,7 @@ export default function App() {
                           }}
                         >
                           <option value="ingreso">Ingreso (Dinero que entra)</option>
-                          <option value="egreso">Egreso (Pago / Compra / Salida)</option>
+                          <option value="egreso">Salida (Pago / Compra / Gasto)</option>
                         </select>
                       </div>
                       <div className="field">
@@ -2732,7 +2732,7 @@ export default function App() {
                         </select>
                       </div>
                       <div className="field">
-                        <label>Tercero / Proveedor (opcional)</label>
+                        <label>Persona o tienda (opcional)</label>
                         <input
                           type="text"
                           value={nuevoMov.tercero}
@@ -2761,7 +2761,7 @@ export default function App() {
                           className={`btn btn-sm ${filtroMov === f ? 'btn-filter-active' : 'btn-filter-idle'}`}
                           onClick={() => setFiltroMov(f)}
                         >
-                          {f === 'todos' ? 'Todos' : f === 'ingreso' ? 'Ingresos' : 'Egresos'}
+                          {f === 'todos' ? 'Todos' : f === 'ingreso' ? 'Entradas' : 'Salidas'}
                         </button>
                       ))}
                     </div>
@@ -2800,7 +2800,7 @@ export default function App() {
                               <td data-label="Fecha">{m.fecha}</td>
                               <td data-label="Tipo">
                                 <span className={`badge ${m.tipo === 'ingreso' ? 'badge-green' : 'badge-red'}`}>
-                                  {m.tipo === 'ingreso' ? 'Ingreso' : 'Egreso'}
+                                  {m.tipo === 'ingreso' ? 'Entrada' : 'Salida'}
                                 </span>
                               </td>
                               <td data-label="Categoría">{m.categoria}</td>
@@ -2912,7 +2912,7 @@ export default function App() {
                     <div className="kpi-value" style={{ color: 'var(--red-700)' }}>
                       -{formatCOP(txSalidas)}
                     </div>
-                    <div className="kpi-sub">Egresos del listado</div>
+                    <div className="kpi-sub">Salidas del listado</div>
                   </div>
                   <div className="kpi-card kpi-hero">
                     <div className="kpi-header space-between">
@@ -2946,7 +2946,7 @@ export default function App() {
                       <select value={txTipo} onChange={(e) => setTxTipo(e.target.value)}>
                         <option value="todos">Todas</option>
                         <option value="ingreso">Solo ingresos</option>
-                        <option value="egreso">Solo egresos</option>
+                        <option value="egreso">Solo salidas</option>
                       </select>
                     </div>
                     <div className="field">
@@ -2992,7 +2992,7 @@ export default function App() {
                             <th>Tipo</th>
                             <th>Origen / Categoría</th>
                             <th>Concepto</th>
-                            <th>Tercero</th>
+                            <th>Persona o tienda</th>
                             <th>Método</th>
                             <th className="num">Monto</th>
                           </tr>
@@ -3003,14 +3003,14 @@ export default function App() {
                               <td data-label="Fecha">{m.fecha}</td>
                               <td data-label="Tipo">
                                 <span className={`badge ${m.tipo === 'ingreso' ? 'badge-green' : 'badge-red'}`}>
-                                  {m.tipo === 'ingreso' ? 'Ingreso' : 'Egreso'}
+                                  {m.tipo === 'ingreso' ? 'Entrada' : 'Salida'}
                                 </span>
                               </td>
                               <td data-label="Categoría">
                                 <strong>{m.categoria}</strong>
                               </td>
                               <td data-label="Concepto" className="wrap">{m.concepto}</td>
-                              <td data-label="Tercero">{m.tercero || '—'}</td>
+                              <td data-label="Persona o tienda">{m.tercero || '—'}</td>
                               <td data-label="Método">{m.metodo}</td>
                               <td
                                 data-label="Monto"
@@ -3344,7 +3344,7 @@ export default function App() {
                   <div className="panel" style={{ marginBottom: 0 }}>
                     <div className="panel-header">
                       <h3 className="panel-title">
-                        <Cloud size={17} /> Sincronización PC ↔ Celular
+                        <Cloud size={17} /> Conectar PC y celular
                       </h3>
                       <span className={`badge ${isOnline ? 'badge-green' : 'badge-amber'}`}>
                         {isOnline ? <Wifi size={12} /> : <WifiOff size={12} />}
@@ -3391,7 +3391,7 @@ export default function App() {
                       </div>
 
                       <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                        Última sincronización:{' '}
+                        Última actualización:{' '}
                         <strong>
                           {syncCfg.lastSyncAt
                             ? new Date(syncCfg.lastSyncAt).toLocaleString('es-CO')
@@ -3411,7 +3411,7 @@ export default function App() {
                           disabled={syncing}
                           onClick={() => handleSyncNow(false)}
                         >
-                          <RefreshCw size={15} /> {syncing ? 'Sincronizando...' : 'Sincronizar ahora'}
+                          <RefreshCw size={15} /> {syncing ? 'Actualizando...' : 'Actualizar ahora'}
                         </button>
                         <button
                           type="button"
