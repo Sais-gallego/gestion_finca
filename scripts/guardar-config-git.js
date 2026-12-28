@@ -3,7 +3,7 @@ const path = require('node:path');
 const { encryptUpdateConfig } = require('../server/update-config');
 
 const owner = process.argv[2] || 'Sais-gallego';
-const repo = process.argv[3] || 'finca-cafetera-app';
+const repo = process.argv[3] || 'gestion_finca';
 const token = process.argv[4] || '';
 
 const outDir = path.join(__dirname, '..', 'config');

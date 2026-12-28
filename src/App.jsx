@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import QRCode from 'qrcode';
 import {
   Sprout,
   LayoutDashboard,
@@ -7,7 +8,6 @@ import {
   ShoppingBag,
   ShoppingCart,
   Wallet,
-  Coins,
   BarChart3,
   Calendar,
   ArrowLeftRight,
@@ -21,27 +21,43 @@ import {
   RefreshCw,
   Lock,
   Unlock,
+  Eye,
+  EyeOff,
+  KeyRound,
+  ShieldCheck,
+  Smartphone,
+  Copy,
+  Check,
+  Download,
+  LogOut,
+  Settings,
+  Cloud,
+  Wifi,
+  WifiOff,
+  TrendingUp,
+  TrendingDown,
+  Landmark,
+  Coffee,
+  MapPin,
   X,
 } from 'lucide-react';
 import { api, setCsrfToken } from './api';
+import { getOfflineQueue } from './offline-sync';
 import logoFinca from './assets/recursos/logo_finca.png';
-import hojasHero from './assets/recursos/hojas_hero.png';
-import ramaSidebar from './assets/recursos/rama_sidebar.png';
-import ramaSuperior from './assets/recursos/rama_superior.png';
-import footerIzquierda from './assets/recursos/footer_izquierda.png';
-import footerDerecha from './assets/recursos/footer_derecha.png';
-import iconoGranoCafe from './assets/recursos/icono_grano_cafe.png';
-import iconoCarrito from './assets/recursos/icono_carrito.png';
-import iconoMonedas from './assets/recursos/icono_monedas.png';
-import iconoBilletera from './assets/recursos/icono_billetera.png';
-import iconoEstadisticas from './assets/recursos/icono_estadisticas.png';
 
-const TODAY = new Date().toISOString().slice(0, 10);
+function getLocalToday() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 function formatCOP(value) {
   return new Intl.NumberFormat('es-CO', {
     style: 'currency',
     currency: 'COP',
+    minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   }).format(Number(value) || 0);
 }
@@ -56,17 +72,77 @@ function addDaysToDate(dateStr, days) {
   if (!dateStr) return '';
   const d = new Date(`${dateStr}T12:00:00`);
   d.setDate(d.getDate() + Number(days || 0));
-  return d.toISOString().slice(0, 10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 const TABS = [
-  { id: 'resumen', label: 'Resumen', icon: LayoutDashboard },
-  { id: 'trabajadores', label: 'Trabajadores', icon: Users },
-  { id: 'recoleccion', label: 'Recolección', icon: ClipboardList },
-  { id: 'ventas', label: 'Ventas', icon: ShoppingBag },
-  { id: 'dinero', label: 'Dinero', icon: Wallet },
-  { id: 'transacciones', label: 'Transacciones', icon: ArrowLeftRight },
-  { id: 'abonados', label: 'Abonos', icon: Sprout },
+  {
+    id: 'resumen',
+    label: 'Resumen',
+    shortLabel: 'Resumen',
+    subtitle: 'Control de cosecha, ventas, caja, abonos y fertilización',
+    icon: LayoutDashboard,
+  },
+  {
+    id: 'trabajadores',
+    label: 'Trabajadores',
+    shortLabel: 'Equipo',
+    subtitle: 'Gestión de recolectores, café recogido y saldos pendientes',
+    icon: Users,
+  },
+  {
+    id: 'recoleccion',
+    label: 'Recolección',
+    shortLabel: 'Cosecha',
+    subtitle: 'Registro diario de café cogido en kilogramos y arrobas (@)',
+    icon: ClipboardList,
+  },
+  {
+    id: 'ventas',
+    label: 'Ventas',
+    shortLabel: 'Ventas',
+    subtitle: 'Facturación de pergamino, pasilla o cereza por comprador y modalidad',
+    icon: ShoppingBag,
+  },
+  {
+    id: 'dinero',
+    label: 'Dinero',
+    shortLabel: 'Caja',
+    subtitle: 'Control de entradas, pagos, compras de insumos y flujo de efectivo',
+    icon: Wallet,
+  },
+  {
+    id: 'transacciones',
+    label: 'Transacciones',
+    shortLabel: 'Historial',
+    subtitle: 'Auditoría completa de movimientos filtrados por origen y fecha',
+    icon: ArrowLeftRight,
+  },
+  {
+    id: 'abonados',
+    label: 'Abonos',
+    shortLabel: 'Abonos',
+    subtitle: 'Control de fertilización de matas por lote y recordatorios automáticos',
+    icon: Sprout,
+  },
+  {
+    id: 'ajustes',
+    label: 'Ajustes',
+    shortLabel: 'Ajustes',
+    subtitle: 'Código de verificación, descarga para celular y actualizaciones',
+    icon: Settings,
+  },
+];
+
+const MOBILE_PRIMARY_TABS = [
+  { id: 'resumen', label: 'Resumen', icon: LayoutDashboard, match: ['resumen'] },
+  { id: 'recoleccion', label: 'Cosecha', icon: ClipboardList, match: ['recoleccion', 'trabajadores'] },
+  { id: 'ventas', label: 'Ventas', icon: ShoppingBag, match: ['ventas'] },
+  { id: 'dinero', label: 'Caja', icon: Wallet, match: ['dinero', 'transacciones'] },
+  { id: 'ajustes', label: 'Más', icon: Settings, match: ['abonados', 'ajustes'] },
 ];
 
 const METODOS_PAGO = [
@@ -78,7 +154,14 @@ const METODOS_PAGO = [
   'Otro',
 ];
 
-const CATEGORIAS_INGRESO = ['Venta de café', 'Préstamo', 'Aporte propio', 'Subsidio / Apoyo', 'Otro ingreso'];
+const CATEGORIAS_INGRESO = [
+  'Venta de café',
+  'Préstamo',
+  'Aporte propio',
+  'Subsidio / Apoyo',
+  'Otro ingreso',
+];
+
 const CATEGORIAS_EGRESO = [
   'Pago a trabajadores',
   'Abonos y adelantos',
@@ -111,20 +194,353 @@ function StatusBadge({ estado, dias }) {
   );
 }
 
+function normalizeText(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function WorkerAutocomplete({
+  workers,
+  value,
+  onChange,
+  placeholder = 'Escribe el nombre del trabajador...',
+  allowAllLabel = '',
+  required = false,
+  ariaLabel = 'Buscar trabajador',
+}) {
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const wrapRef = useRef(null);
+
+  const selected = workers.find((w) => String(w.id) === String(value));
+
+  useEffect(() => {
+    if (!open) {
+      setQuery(selected ? selected.nombre : '');
+    }
+  }, [value, selected, open]);
+
+  useEffect(() => {
+    function onDocClick(e) {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  const normQ = normalizeText(query);
+  const filtered = normQ
+    ? workers.filter((w) => normalizeText(w.nombre).includes(normQ))
+    : workers;
+
+  function selectWorker(worker) {
+    if (!worker) {
+      onChange('');
+      setQuery('');
+    } else {
+      onChange(String(worker.id), worker);
+      setQuery(worker.nombre);
+    }
+    setOpen(false);
+  }
+
+  return (
+    <div className="autocomplete-wrap" ref={wrapRef}>
+      <input
+        type="text"
+        aria-label={ariaLabel}
+        required={required && !value}
+        value={query}
+        placeholder={placeholder}
+        autoComplete="off"
+        onFocus={() => {
+          setOpen(true);
+          setActiveIdx(0);
+        }}
+        onChange={(e) => {
+          const val = e.target.value;
+          setQuery(val);
+          setOpen(true);
+          setActiveIdx(0);
+          if (!val) onChange('');
+        }}
+        onKeyDown={(e) => {
+          if (!open && (e.key === 'ArrowDown' || e.key === 'Enter')) {
+            setOpen(true);
+            return;
+          }
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setActiveIdx((i) => Math.min(filtered.length - 1, i + 1));
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActiveIdx((i) => Math.max(0, i - 1));
+          } else if (e.key === 'Enter' && open && filtered[activeIdx]) {
+            e.preventDefault();
+            selectWorker(filtered[activeIdx]);
+          } else if (e.key === 'Escape') {
+            setOpen(false);
+          }
+        }}
+      />
+      {(query || value) && (
+        <button
+          type="button"
+          className="autocomplete-clear"
+          aria-label="Limpiar trabajador"
+          onClick={() => selectWorker(null)}
+        >
+          <X size={15} />
+        </button>
+      )}
+      {open && (
+        <div className="autocomplete-list" role="listbox">
+          {allowAllLabel && !normQ && (
+            <button
+              type="button"
+              role="option"
+              aria-selected={!value}
+              className={`autocomplete-item ${!value ? 'is-selected' : ''}`}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                selectWorker(null);
+              }}
+            >
+              <span>{allowAllLabel}</span>
+            </button>
+          )}
+          {filtered.length === 0 ? (
+            <div className="autocomplete-empty">No se encontró ningún trabajador</div>
+          ) : (
+            filtered.slice(0, 40).map((w, idx) => (
+              <button
+                key={w.id}
+                type="button"
+                role="option"
+                aria-selected={String(w.id) === String(value)}
+                className={`autocomplete-item ${idx === activeIdx ? 'is-active' : ''} ${
+                  String(w.id) === String(value) ? 'is-selected' : ''
+                }`}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  selectWorker(w);
+                }}
+              >
+                <span>{w.nombre}</span>
+                {w.telefono && <small>{w.telefono}</small>}
+              </button>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LoteAutocomplete({
+  lotes,
+  value,
+  onChange,
+  placeholder = 'Ej. Lote El Mirador',
+  required = false,
+  ariaLabel = 'Lote o sector',
+}) {
+  const [open, setOpen] = useState(false);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const wrapRef = useRef(null);
+
+  useEffect(() => {
+    function onDocClick(e) {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  const normQ = normalizeText(value);
+  const filtered = normQ
+    ? lotes.filter((l) => normalizeText(l.nombre).includes(normQ))
+    : lotes;
+  const exactMatch = normQ && lotes.some((l) => normalizeText(l.nombre) === normQ);
+
+  function pick(name) {
+    onChange(name);
+    setOpen(false);
+  }
+
+  return (
+    <div className="autocomplete-wrap" ref={wrapRef}>
+      <input
+        type="text"
+        aria-label={ariaLabel}
+        required={required}
+        value={value}
+        placeholder={placeholder}
+        autoComplete="off"
+        onFocus={() => {
+          setOpen(true);
+          setActiveIdx(0);
+        }}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setOpen(true);
+          setActiveIdx(0);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setActiveIdx((i) => Math.min(filtered.length - 1, i + 1));
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActiveIdx((i) => Math.max(0, i - 1));
+          } else if (e.key === 'Enter' && open && filtered[activeIdx]) {
+            e.preventDefault();
+            pick(filtered[activeIdx].nombre);
+          } else if (e.key === 'Escape') {
+            setOpen(false);
+          }
+        }}
+      />
+      {value && (
+        <button
+          type="button"
+          className="autocomplete-clear"
+          aria-label="Limpiar lote"
+          onClick={() => onChange('')}
+        >
+          <X size={15} />
+        </button>
+      )}
+      {open && (filtered.length > 0 || (normQ && !exactMatch)) && (
+        <div className="autocomplete-list" role="listbox">
+          {filtered.map((l, idx) => (
+            <button
+              key={l.id || l.nombre}
+              type="button"
+              role="option"
+              aria-selected={normalizeText(l.nombre) === normQ}
+              className={`autocomplete-item ${idx === activeIdx ? 'is-active' : ''} ${
+                normalizeText(l.nombre) === normQ ? 'is-selected' : ''
+              }`}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick(l.nombre);
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                <MapPin size={14} color="#0d6e43" />
+                {l.nombre}
+              </span>
+              <small>Guardado</small>
+            </button>
+          ))}
+          {normQ && !exactMatch && (
+            <button
+              type="button"
+              className="autocomplete-item autocomplete-create"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick(value.trim());
+              }}
+            >
+              <span>+ Guardar nuevo lote «{value.trim()}»</span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DesktopTitlebar({ isDesktop }) {
+  if (!isDesktop) return null;
+  return (
+    <header className="desktop-titlebar">
+      <div className="titlebar-brand">
+        <Sprout size={15} color="#4ade80" />
+        <span>Finca Cafetera — Gestión Agrícola</span>
+      </div>
+    </header>
+  );
+}
+
+function ApkQrCode({ url, size = 196 }) {
+  const canvasRef = useRef(null);
+  useEffect(() => {
+    if (!url || !canvasRef.current) return;
+    QRCode.toCanvas(canvasRef.current, url, {
+      width: size,
+      margin: 2,
+      color: {
+        dark: '#102820',
+        light: '#FFFFFF',
+      },
+    }).catch(() => {});
+  }, [url, size]);
+  return (
+    <canvas
+      ref={canvasRef}
+      style={{
+        width: size,
+        height: size,
+        borderRadius: 14,
+        border: '1px solid var(--border)',
+        background: '#FFFFFF',
+        display: 'block',
+      }}
+    />
+  );
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState('resumen');
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState({ type: '', text: '' });
-  const [appInfo, setAppInfo] = useState({ version: '1.0.0', isDesktop: false });
+  const [appInfo, setAppInfo] = useState({
+    version: '1.0.0',
+    isDesktop: false,
+    isLocalHost: true,
+    mobileAccessEnabled: true,
+    lanUrls: [],
+  });
 
   const [authState, setAuthState] = useState({ lockEnabled: false, authenticated: true });
+  const [accessBlockedMsg, setAccessBlockedMsg] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
-  const [showSecurityModal, setShowSecurityModal] = useState(false);
+  const [currentPinInput, setCurrentPinInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [newPinInput, setNewPinInput] = useState('');
+  const [confirmPinInput, setConfirmPinInput] = useState('');
+  const [showSecurityModal, setShowSecurityModal] = useState(false);
+  const [showMobileModal, setShowMobileModal] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState('');
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
+  const [confirmDialog, setConfirmDialog] = useState(null);
+  const [cuotaModal, setCuotaModal] = useState(null);
+  const [syncCfg, setSyncCfg] = useState({ syncCode: '', enabled: true, lastSyncAt: null });
+  const [syncCodeInput, setSyncCodeInput] = useState('');
+  const [syncing, setSyncing] = useState(false);
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+  const [pendingQueueCount, setPendingQueueCount] = useState(0);
+  const loadSeqRef = useRef(0);
+  const resumenRef = useRef(null);
+  const syncingRef = useRef(false);
+  const autoSyncTimerRef = useRef(null);
+  const syncCodeRef = useRef('');
+  const isLocalHostRef = useRef(false);
 
   const [resumen, setResumen] = useState(null);
+  const [lotes, setLotes] = useState([]);
   const [trabajadores, setTrabajadores] = useState([]);
   const [recolecciones, setRecolecciones] = useState([]);
   const [ventas, setVentas] = useState([]);
@@ -133,6 +549,7 @@ export default function App() {
   const [abonosPagos, setAbonosPagos] = useState([]);
 
   const [filtroTrabajador, setFiltroTrabajador] = useState('');
+  const [busquedaTrabajador, setBusquedaTrabajador] = useState('');
   const [filtroMov, setFiltroMov] = useState('todos');
   const [busquedaVenta, setBusquedaVenta] = useState('');
 
@@ -151,18 +568,18 @@ export default function App() {
   const [editAbonoLoteId, setEditAbonoLoteId] = useState(null);
 
   const [nuevoTrabajador, setNuevoTrabajador] = useState({ nombre: '', telefono: '', tarifa_kg: 850 });
-  const [nuevaRec, setNuevaRec] = useState({
-    fecha: TODAY,
+  const [nuevaRec, setNuevaRec] = useState(() => ({
+    fecha: getLocalToday(),
     trabajador_id: '',
-    lote: 'Lote El Mirador',
+    lote: '',
     kilos: '',
     tarifa_kg: '',
     pagado: false,
     metodo_pago: 'Efectivo',
     notas: '',
-  });
-  const [nuevaVenta, setNuevaVenta] = useState({
-    fecha: TODAY,
+  }));
+  const [nuevaVenta, setNuevaVenta] = useState(() => ({
+    fecha: getLocalToday(),
     tipo_cafe: 'Pergamino seco',
     kilos: '',
     precio_kg: '',
@@ -172,9 +589,9 @@ export default function App() {
     estado_pago: 'Pagado',
     registrar_ingreso: true,
     notas: '',
-  });
-  const [nuevoMov, setNuevoMov] = useState({
-    fecha: TODAY,
+  }));
+  const [nuevoMov, setNuevoMov] = useState(() => ({
+    fecha: getLocalToday(),
     tipo: 'egreso',
     categoria: CATEGORIAS_EGRESO[0],
     concepto: '',
@@ -182,29 +599,35 @@ export default function App() {
     metodo: 'Efectivo',
     tercero: '',
     notas: '',
+  }));
+  const [nuevoAbonoPago, setNuevoAbonoPago] = useState(() => {
+    const hoy = getLocalToday();
+    return {
+      fecha_abono: hoy,
+      beneficiario: '',
+      concepto: '',
+      monto_total: '',
+      monto_abonado: '',
+      proximo_abono: addDaysToDate(hoy, 7),
+      metodo_pago: 'Efectivo',
+      registrar_egreso: true,
+      notas: '',
+    };
   });
-  const [nuevoAbonoPago, setNuevoAbonoPago] = useState({
-    fecha_abono: TODAY,
-    beneficiario: '',
-    concepto: '',
-    monto_total: '',
-    monto_abonado: '',
-    proximo_abono: addDaysToDate(TODAY, 7),
-    metodo_pago: 'Efectivo',
-    registrar_egreso: true,
-    notas: '',
-  });
-  const [nuevoAbono, setNuevoAbono] = useState({
-    lote: 'Lote El Mirador',
-    fecha_abono: TODAY,
-    producto: 'NPK 17-6-18-2',
-    cantidad: '',
-    costo: '',
-    frecuencia_dias: 90,
-    proximo_abono: addDaysToDate(TODAY, 90),
-    registrar_egreso: true,
-    metodo_pago: 'Efectivo',
-    notas: '',
+  const [nuevoAbono, setNuevoAbono] = useState(() => {
+    const hoy = getLocalToday();
+    return {
+      lote: '',
+      fecha_abono: hoy,
+      producto: 'NPK 17-6-18-2',
+      cantidad: '',
+      costo: '',
+      frecuencia_dias: 90,
+      proximo_abono: addDaysToDate(hoy, 90),
+      registrar_egreso: true,
+      metodo_pago: 'Efectivo',
+      notas: '',
+    };
   });
 
   function showNotice(type, text) {
@@ -212,10 +635,48 @@ export default function App() {
     setTimeout(() => setFeedback({ type: '', text: '' }), 4500);
   }
 
-  async function loadAll(customDesde = desde, customHasta = hasta) {
-    setLoading(true);
+  async function refreshAppInfo() {
     try {
-      const [resData, trabData, recData, venData, movData, aboData, aboPagoData] = await Promise.all([
+      const info = await api.getAppInfo();
+      setAppInfo((prev) => ({ ...prev, ...info }));
+    } catch {
+      // Ignore info refresh errors
+    }
+  }
+
+  useEffect(() => {
+    resumenRef.current = resumen;
+  }, [resumen]);
+
+  useEffect(() => {
+    syncCodeRef.current = (syncCodeInput || syncCfg.syncCode || '').trim().toUpperCase();
+  }, [syncCodeInput, syncCfg.syncCode]);
+
+  useEffect(() => {
+    isLocalHostRef.current = Boolean(appInfo.isLocalHost);
+  }, [appInfo.isLocalHost]);
+
+  function scheduleAutoSync(delayMs = 1200) {
+    if (autoSyncTimerRef.current) clearTimeout(autoSyncTimerRef.current);
+    autoSyncTimerRef.current = setTimeout(() => {
+      if (typeof navigator !== 'undefined' && navigator.onLine && syncCodeRef.current.length >= 4) {
+        handleSyncNow(true);
+      }
+    }, delayMs);
+  }
+
+  async function loadAll(customDesde = desde, customHasta = hasta, { silent = false } = {}) {
+    if (customDesde && customHasta && customDesde > customHasta) {
+      showNotice('error', 'La fecha "Desde" no puede ser mayor que "Hasta".');
+      return;
+    }
+    const seq = ++loadSeqRef.current;
+    // Solo mostrar estado de carga en el arranque inicial (nunca dejar la pantalla en blanco al guardar)
+    if (!silent && !resumenRef.current) {
+      setLoading(true);
+    }
+    try {
+      const [resData, trabData, recData, venData, movData, aboData, aboPagoData, lotesData] = await Promise.all([
         api.getResumen(customDesde, customHasta),
         api.getTrabajadores(),
         api.getRecolecciones(),
@@ -223,7 +684,9 @@ export default function App() {
         api.getMovimientos(),
         api.getAbonados(),
         api.getAbonosPagos(),
+        api.getLotes().catch(() => []),
       ]);
+      if (seq !== loadSeqRef.current) return;
       setResumen(resData);
       setTrabajadores(trabData);
       setRecolecciones(recData);
@@ -231,6 +694,7 @@ export default function App() {
       setMovimientos(movData);
       setAbonados(aboData);
       setAbonosPagos(aboPagoData);
+      setLotes(Array.isArray(lotesData) ? lotesData : []);
       if (trabData.length && !nuevaRec.trabajador_id) {
         setNuevaRec((prev) => ({
           ...prev,
@@ -238,27 +702,123 @@ export default function App() {
           tarifa_kg: trabData[0].tarifa_kg,
         }));
       }
+      refreshAppInfo();
+      if (!silent) {
+        scheduleAutoSync(1200);
+      }
     } catch (err) {
-      showNotice('error', err.message);
+      if (seq !== loadSeqRef.current) return;
+      if (err.status === 401) {
+        setCsrfToken(null);
+        setAuthState((prev) => ({ ...prev, authenticated: false }));
+      } else {
+        showNotice('error', err.message);
+      }
     } finally {
+      if (seq === loadSeqRef.current) setLoading(false);
+    }
+  }
+
+  async function initStartup() {
+    setAccessBlockedMsg('');
+    setLoading(true);
+    try {
+      const [infoRes, status] = await Promise.allSettled([
+        api.getAppInfo(),
+        api.getAuthStatus(),
+      ]);
+      if (infoRes.status === 'fulfilled') {
+        setAppInfo((prev) => ({ ...prev, ...infoRes.value }));
+      }
+      if (status.status === 'rejected') {
+        const err = status.reason;
+        setAccessBlockedMsg(
+          err?.message ||
+            'No se pudo conectar con el computador principal. Verifica que la app esté abierta en el mismo Wi-Fi.'
+        );
+        setLoading(false);
+        return;
+      }
+      const s = status.value;
+      if (s.isLocalHost !== undefined) {
+        setAppInfo((prev) => ({ ...prev, isLocalHost: s.isLocalHost }));
+      }
+      setAuthState({ lockEnabled: s.lockEnabled, authenticated: s.authenticated });
+      if (s.csrfToken) setCsrfToken(s.csrfToken);
+      if (s.authenticated) {
+        await loadAll();
+        api
+          .getSyncConfig()
+          .then((cfg) => {
+            if (cfg) {
+              setSyncCfg(cfg);
+              setSyncCodeInput(cfg.syncCode || '');
+            }
+          })
+          .catch(() => {});
+      } else {
+        setLoading(false);
+      }
+    } catch (err) {
+      setAccessBlockedMsg(err.message || 'No se pudo conectar con el servidor local.');
       setLoading(false);
     }
   }
 
   useEffect(() => {
-    api.getAppInfo().then(setAppInfo).catch(() => {});
-    api
-      .getAuthStatus()
-      .then((status) => {
-        setAuthState({ lockEnabled: status.lockEnabled, authenticated: status.authenticated });
-        if (status.csrfToken) setCsrfToken(status.csrfToken);
-        if (status.authenticated) {
-          loadAll();
-        } else {
-          setLoading(false);
-        }
-      })
-      .catch(() => loadAll());
+    const onBeforeInstall = (e) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e);
+    };
+    const onUnauthorized = () => {
+      setCsrfToken(null);
+      setAuthState((prev) => ({ ...prev, authenticated: false }));
+    };
+    const onOnline = () => {
+      setIsOnline(true);
+      setPendingQueueCount(getOfflineQueue().length);
+      handleSyncNow(true);
+    };
+    const onOffline = () => setIsOnline(false);
+    const onQueued = () => {
+      setPendingQueueCount(getOfflineQueue().length);
+      scheduleAutoSync(1200);
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setShowSecurityModal(false);
+        setShowMobileModal(false);
+        setConfirmDialog(null);
+        setCuotaModal(null);
+      }
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('fc:unauthorized', onUnauthorized);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('fc:offline-queued', onQueued);
+    window.addEventListener('keydown', onKeyDown);
+
+    setPendingQueueCount(getOfflineQueue().length);
+    initStartup();
+
+    // Sincronización automática en tiempo real cada 10 segundos cuando hay conexión y código
+    const rtTimer = setInterval(() => {
+      if (typeof navigator !== 'undefined' && navigator.onLine && syncCodeRef.current.length >= 4 && !syncingRef.current) {
+        handleSyncNow(true);
+      }
+    }, 10000);
+
+    return () => {
+      clearInterval(rtTimer);
+      if (autoSyncTimerRef.current) clearTimeout(autoSyncTimerRef.current);
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('fc:unauthorized', onUnauthorized);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('fc:offline-queued', onQueued);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
   async function handleLogin(e) {
@@ -268,27 +828,188 @@ export default function App() {
       if (res.csrfToken) setCsrfToken(res.csrfToken);
       setAuthState((prev) => ({ ...prev, authenticated: true }));
       setLoginPassword('');
+      setShowPassword(false);
       loadAll();
     } catch (err) {
       showNotice('error', err.message);
     }
   }
 
-  async function handleSavePin(e) {
+  async function handleFirstTimeSetupPin(e) {
     e.preventDefault();
+    if (newPinInput !== newPinInput.trim()) {
+      showNotice('error', 'La contraseña no debe comenzar ni terminar con espacios.');
+      return;
+    }
+    if (newPinInput.length < 4) {
+      showNotice('error', 'La contraseña debe tener al menos 4 caracteres.');
+      return;
+    }
+    if (newPinInput !== confirmPinInput) {
+      showNotice('error', 'Las contraseñas no coinciden. Verifícalas.');
+      return;
+    }
     try {
       const res = await api.setPin(newPinInput);
       if (res.csrfToken) setCsrfToken(res.csrfToken);
       setAuthState({ lockEnabled: res.lockEnabled, authenticated: true });
       setNewPinInput('');
+      setConfirmPinInput('');
+      setShowPassword(false);
+      showNotice('success', 'Contraseña configurada correctamente.');
+      loadAll();
+    } catch (err) {
+      showNotice('error', err.message);
+    }
+  }
+
+  async function handleUpdatePinModal(e) {
+    e.preventDefault();
+    if (newPinInput !== newPinInput.trim()) {
+      showNotice('error', 'La contraseña no debe comenzar ni terminar con espacios.');
+      return;
+    }
+    if (newPinInput.length < 4) {
+      showNotice('error', 'La nueva contraseña debe tener mínimo 4 caracteres.');
+      return;
+    }
+    if (newPinInput !== confirmPinInput) {
+      showNotice('error', 'Las contraseñas nuevas no coinciden.');
+      return;
+    }
+    try {
+      const res = await api.setPin(newPinInput, currentPinInput);
+      if (res.csrfToken) setCsrfToken(res.csrfToken);
+      setAuthState({ lockEnabled: res.lockEnabled, authenticated: true });
+      setCurrentPinInput('');
+      setNewPinInput('');
+      setConfirmPinInput('');
+      setShowPassword(false);
       setShowSecurityModal(false);
+      showNotice('success', 'Contraseña de acceso actualizada.');
+    } catch (err) {
+      showNotice('error', err.message);
+    }
+  }
+
+  async function handleSaveSyncConfig(nextEnabled = syncCfg.enabled) {
+    try {
+      const code = syncCodeInput.trim().toUpperCase();
+      if (code.length < 4) {
+        showNotice('error', 'El código de finca debe tener al menos 4 caracteres.');
+        return;
+      }
+      const saved = await api.saveSyncConfig({ syncCode: code, enabled: nextEnabled });
+      setSyncCfg(saved);
+      setSyncCodeInput(saved.syncCode || code);
+      showNotice('success', 'Configuración de sincronización guardada.');
+    } catch (err) {
+      showNotice('error', err.message);
+    }
+  }
+
+  async function handleSyncNow(silent = false) {
+    if (syncingRef.current) return;
+    if (!navigator.onLine) {
+      if (!silent) showNotice('error', 'Sin internet. Tus cambios quedan guardados y se subirán solos al volver la señal.');
+      return;
+    }
+    const code = (syncCodeRef.current || syncCodeInput || syncCfg.syncCode || '').trim().toUpperCase();
+    if (code.length < 4) {
+      if (!silent) showNotice('error', 'Ingresa el código de la finca en Ajustes.');
+      return;
+    }
+    syncingRef.current = true;
+    if (!silent) setSyncing(true);
+    try {
+      const res = await api.syncNow(isLocalHostRef.current || appInfo.isLocalHost, code);
+      setSyncCfg((prev) => ({ ...prev, syncCode: code, lastSyncAt: res.lastSyncAt || new Date().toISOString() }));
+      setPendingQueueCount(getOfflineQueue().length);
+      if (!silent) {
+        showNotice('success', 'Cambios sincronizados.');
+      }
+      loadAll(desde, hasta, { silent: true });
+    } catch (err) {
+      if (!silent) showNotice('error', err.message);
+    } finally {
+      syncingRef.current = false;
+      if (!silent) setSyncing(false);
+    }
+  }
+
+  async function handleDisablePin() {
+    if (!currentPinInput) {
+      showNotice('error', 'Ingresa tu contraseña actual para desactivarla.');
+      return;
+    }
+    try {
+      const res = await api.disablePin(currentPinInput);
+      setCsrfToken(null);
+      setAuthState({ lockEnabled: Boolean(res.lockEnabled), authenticated: true });
+      setCurrentPinInput('');
+      setNewPinInput('');
+      setConfirmPinInput('');
+      setShowSecurityModal(false);
+      showNotice('success', 'Contraseña opcional desactivada. La app ahora entra directo.');
+    } catch (err) {
+      showNotice('error', err.message);
+    }
+  }
+
+  async function handleLogout() {
+    try {
+      await api.logout();
+    } catch {
+      // Cerrar sesión localmente incluso si el token ya expiró
+    } finally {
+      setCsrfToken(null);
+      setAuthState((prev) => ({ ...prev, authenticated: false }));
+      setShowSecurityModal(false);
+    }
+  }
+
+  async function handleToggleMobileAccess(nextEnabled) {
+    try {
+      const res = await api.setMobileAccess(nextEnabled);
+      setAppInfo((prev) => ({ ...prev, mobileAccessEnabled: res.mobileAccessEnabled }));
       showNotice(
         'success',
-        res.lockEnabled ? 'Contraseña de acceso activada.' : 'Bloqueo por contraseña desactivado.'
+        res.mobileAccessEnabled
+          ? 'Acceso desde celular por Wi-Fi habilitado.'
+          : 'Acceso desde celular por Wi-Fi pausado.'
       );
     } catch (err) {
       showNotice('error', err.message);
     }
+  }
+
+  async function handleCopyUrl(url) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopiedUrl(url);
+      setTimeout(() => setCopiedUrl(''), 2200);
+    } catch {
+      showNotice('error', 'No se pudo copiar automáticamente. Copia la dirección manualmente.');
+    }
+  }
+
+  async function handleInstallPwa() {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice.catch(() => {});
+    setDeferredInstallPrompt(null);
   }
 
   async function handleSubmitTrabajador(e) {
@@ -348,7 +1069,16 @@ export default function App() {
         await api.createVenta(nuevaVenta);
         showNotice('success', 'Venta de café registrada.');
       }
-      setNuevaVenta((prev) => ({ ...prev, kilos: '', precio_kg: '', comprador: '', notas: '' }));
+      setNuevaVenta((prev) => ({
+        ...prev,
+        fecha: getLocalToday(),
+        kilos: '',
+        precio_kg: '',
+        comprador: '',
+        estado_pago: 'Pagado',
+        registrar_ingreso: true,
+        notas: '',
+      }));
       loadAll();
     } catch (err) {
       showNotice('error', err.message);
@@ -384,14 +1114,37 @@ export default function App() {
         await api.createAbonoPago(nuevoAbonoPago);
         showNotice('success', 'Abono y fecha de próximo pago registrados.');
       }
+      const hoy = getLocalToday();
       setNuevoAbonoPago((prev) => ({
         ...prev,
+        fecha_abono: hoy,
         beneficiario: '',
         concepto: '',
         monto_total: '',
         monto_abonado: '',
+        proximo_abono: addDaysToDate(hoy, 7),
+        registrar_egreso: true,
         notas: '',
       }));
+      loadAll();
+    } catch (err) {
+      showNotice('error', err.message);
+    }
+  }
+
+  async function handleSubmitCuota(e) {
+    e.preventDefault();
+    if (!cuotaModal) return;
+    try {
+      await api.abonarCuotaPago(cuotaModal.id, {
+        monto_cuota: cuotaModal.monto_cuota,
+        fecha_abono: cuotaModal.fecha_abono,
+        proximo_abono: cuotaModal.proximo_abono,
+        metodo_pago: cuotaModal.metodo_pago,
+        registrar_egreso: cuotaModal.registrar_egreso,
+      });
+      setCuotaModal(null);
+      showNotice('success', 'Cuota registrada y saldo actualizado.');
       loadAll();
     } catch (err) {
       showNotice('error', err.message);
@@ -409,14 +1162,30 @@ export default function App() {
         await api.createAbonado(nuevoAbono);
         showNotice('success', 'Fertilización de lote registrada.');
       }
-      setNuevoAbono((prev) => ({ ...prev, cantidad: '', costo: '', notas: '' }));
+      const hoy = getLocalToday();
+      setNuevoAbono((prev) => ({
+        ...prev,
+        fecha_abono: hoy,
+        cantidad: '',
+        costo: '',
+        proximo_abono: addDaysToDate(hoy, prev.frecuencia_dias || 90),
+        registrar_egreso: true,
+        notas: '',
+      }));
       loadAll();
     } catch (err) {
       showNotice('error', err.message);
     }
   }
 
-  async function handleDelete(fn, label) {
+  function requestDelete(fn, label, detail = '') {
+    setConfirmDialog({ fn, label, detail });
+  }
+
+  async function executeConfirmedDelete() {
+    if (!confirmDialog) return;
+    const { fn, label } = confirmDialog;
+    setConfirmDialog(null);
     try {
       await fn();
       showNotice('success', `${label} eliminado.`);
@@ -426,80 +1195,212 @@ export default function App() {
     }
   }
 
-  if (!authState.lockEnabled) {
+  // --- PANTALLA DE ACCESO PAUSADO O SIN CONEXIÓN (MÓVIL WI-FI) ---
+  if (accessBlockedMsg) {
     return (
-      <div className="login-screen">
-        <div className="login-card">
-          <div className="brand" style={{ marginBottom: 16 }}>
-            <img src={logoFinca} alt="Finca Cafetera" className="brand-logo-img" />
-            <div>
-              <h1 style={{ color: 'var(--text)' }}>Finca Cafetera</h1>
-              <p style={{ color: 'var(--text-muted)' }}>Configura tu contraseña de acceso</p>
-            </div>
-          </div>
-          {feedback.text && (
-            <div className="alert-banner alert-error">{feedback.text}</div>
-          )}
-          <form onSubmit={handleSavePin}>
-            <div className="field">
-              <label>Crea una contraseña (mínimo 4 caracteres)</label>
-              <input
-                type="password"
-                required
-                minLength={4}
-                autoFocus
-                value={newPinInput}
-                onChange={(e) => setNewPinInput(e.target.value)}
-                placeholder="Ej. 1234 o tu clave personal"
-              />
-            </div>
-            <div className="form-actions">
-              <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
-                <Lock size={16} /> Guardar contraseña y entrar
+      <div className={`login-screen ${appInfo.isDesktop ? 'is-desktop' : ''}`}>
+        <DesktopTitlebar isDesktop={appInfo.isDesktop} />
+        <div className="login-backdrop" aria-hidden="true" />
+        <main className="login-split-card" style={{ maxWidth: 460, gridTemplateColumns: '1fr' }}>
+          <section className="login-form-panel">
+            <div className="login-form-body">
+              <div className="login-form-header">
+                <div className="login-status-badge">
+                  <AlertTriangle size={13} />
+                  <span>Conexión no disponible</span>
+                </div>
+                <h2>No se pudo conectar</h2>
+                <p>{accessBlockedMsg}</p>
+              </div>
+              <button type="button" className="btn btn-primary btn-login-cta" onClick={initStartup}>
+                <RefreshCw size={17} /> Reintentar conexión
               </button>
             </div>
-          </form>
-        </div>
+            <footer className="login-footer">
+              <span>Finca Cafetera · Gestión Agrícola</span>
+              <span className="tabular">Versión {appInfo.version}</span>
+            </footer>
+          </section>
+        </main>
       </div>
     );
   }
 
+  // --- PANTALLA DE ACCESO (SOLO SI EL USUARIO ACTIVÓ CONTRASEÑA OPCIONAL EN AJUSTES) ---
   if (authState.lockEnabled && !authState.authenticated) {
+    const isSetup = false;
+    const pinLenOk = newPinInput.trim().length >= 4;
+    const pinMatchOk = pinLenOk && newPinInput === confirmPinInput;
+
     return (
-      <div className="login-screen">
-        <div className="login-card">
-          <div className="brand" style={{ marginBottom: 16 }}>
-            <img src={logoFinca} alt="Finca Cafetera" className="brand-logo-img" />
-            <div>
-              <h1 style={{ color: 'var(--text)' }}>Finca Cafetera</h1>
-              <p style={{ color: 'var(--text-muted)' }}>Acceso protegido</p>
+      <div className={`login-screen ${appInfo.isDesktop ? 'is-desktop' : ''}`}>
+        <DesktopTitlebar isDesktop={appInfo.isDesktop} />
+        <div className="login-backdrop" aria-hidden="true" />
+
+        <main className="login-split-card">
+          <section className="login-hero-panel">
+            <div className="login-hero-brand">
+              <div className="login-hero-logo-box">
+                <img src={logoFinca} alt="Finca Cafetera" />
+              </div>
+              <div>
+                <p className="login-hero-brand-title">Finca Cafetera</p>
+                <p className="login-hero-brand-sub">Gestión Agrícola Profesional</p>
+              </div>
             </div>
-          </div>
-          {feedback.text && (
-            <div className="alert-banner alert-error">{feedback.text}</div>
-          )}
-          <form onSubmit={handleLogin}>
-            <div className="field">
-              <label>Contraseña de acceso</label>
-              <input
-                type="password"
-                required
-                autoFocus
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                placeholder="Ingresa tu contraseña"
-              />
+
+            <div className="login-hero-copy">
+              <h1>Control total de su finca cafetera</h1>
+              <p>
+                Administre recolección en kilogramos y arrobas (@), liquidación de trabajadores,
+                ventas, flujo de caja y fertilización de lotes de forma segura.
+              </p>
+
+              <div className="login-trust-list">
+                <div className="login-trust-pill">
+                  <ShieldCheck size={16} color="#86efac" />
+                  <span>Guardado automáticamente en este equipo</span>
+                </div>
+                <div className="login-trust-pill">
+                  <Smartphone size={16} color="#86efac" />
+                  <span>Optimizado para PC, Android y iPhone</span>
+                </div>
+              </div>
             </div>
-            <div className="form-actions">
-              <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
-                <Lock size={16} /> Desbloquear sistema
-              </button>
+          </section>
+
+          <section className="login-form-panel">
+            <div className="login-form-body">
+              <div className="login-form-header">
+                <div className="login-status-badge">
+                  <Lock size={13} />
+                  <span>{isSetup ? 'Configuración inicial de seguridad' : 'Bóveda local protegida'}</span>
+                </div>
+                <h2>{isSetup ? 'Crea tu contraseña' : 'Acceso Protegido'}</h2>
+                <p>
+                  {isSetup
+                    ? appInfo.isLocalHost === false
+                      ? 'Por seguridad, la contraseña inicial debe crearse primero en el computador principal.'
+                      : 'Define una contraseña para proteger los datos financieros y agrícolas en este equipo.'
+                    : 'Ingresa tu contraseña de administrador para desbloquear los registros de la finca.'}
+                </p>
+              </div>
+
+              {feedback.text && (
+                <div className={`alert-banner ${feedback.type === 'error' ? 'alert-error' : 'alert-success'}`}>
+                  <span>{feedback.text}</span>
+                </div>
+              )}
+
+              {isSetup ? (
+                <form onSubmit={handleFirstTimeSetupPin} style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
+                  <div className="field">
+                    <label htmlFor="setup-pwd">Nueva contraseña del sistema</label>
+                    <div className="pwd-input-wrap">
+                      <span className="pwd-lead-icon"><KeyRound size={18} /></span>
+                      <input
+                        id="setup-pwd"
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={4}
+                        autoFocus
+                        autoComplete="new-password"
+                        disabled={appInfo.isLocalHost === false}
+                        value={newPinInput}
+                        onChange={(e) => setNewPinInput(e.target.value)}
+                        placeholder="Ej. 1234 o tu clave personal"
+                      />
+                      <button
+                        type="button"
+                        className="pwd-toggle-btn"
+                        aria-label="Mostrar u ocultar contraseña"
+                        onClick={() => setShowPassword((v) => !v)}
+                      >
+                        {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                      </button>
+                    </div>
+                    <span className={`pwd-hint ${pinLenOk ? 'valid' : ''}`}>
+                      <CheckCircle2 size={14} /> Mínimo 4 caracteres
+                    </span>
+                  </div>
+
+                  <div className="field">
+                    <label htmlFor="setup-pwd-confirm">Confirmar contraseña</label>
+                    <div className="pwd-input-wrap">
+                      <span className="pwd-lead-icon"><Lock size={17} /></span>
+                      <input
+                        id="setup-pwd-confirm"
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={4}
+                        autoComplete="new-password"
+                        disabled={appInfo.isLocalHost === false}
+                        value={confirmPinInput}
+                        onChange={(e) => setConfirmPinInput(e.target.value)}
+                        placeholder="Repite la contraseña"
+                      />
+                    </div>
+                    {confirmPinInput.length > 0 && (
+                      <span className={`pwd-hint ${pinMatchOk ? 'valid' : ''}`}>
+                        <CheckCircle2 size={14} />
+                        {pinMatchOk ? 'Las contraseñas coinciden' : 'Aún no coinciden'}
+                      </span>
+                    )}
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="btn btn-primary btn-login-cta"
+                    disabled={appInfo.isLocalHost === false}
+                  >
+                    <ShieldCheck size={18} /> Guardar contraseña y entrar
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                  <div className="field">
+                    <label htmlFor="login-pwd">Contraseña del sistema</label>
+                    <div className="pwd-input-wrap">
+                      <span className="pwd-lead-icon"><KeyRound size={18} /></span>
+                      <input
+                        id="login-pwd"
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        autoFocus
+                        autoComplete="current-password"
+                        value={loginPassword}
+                        onChange={(e) => setLoginPassword(e.target.value)}
+                        placeholder="Ingresa tu contraseña"
+                      />
+                      <button
+                        type="button"
+                        className="pwd-toggle-btn"
+                        aria-label="Mostrar u ocultar contraseña"
+                        onClick={() => setShowPassword((v) => !v)}
+                      >
+                        {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <button type="submit" className="btn btn-primary btn-login-cta">
+                    <Unlock size={18} /> Desbloquear sistema
+                  </button>
+                </form>
+              )}
             </div>
-          </form>
-        </div>
+
+            <footer className="login-footer">
+              <span>Finca Cafetera · Gestión Agrícola</span>
+              <span className="tabular">Versión {appInfo.version} · Sin conexión a terceros</span>
+            </footer>
+          </section>
+        </main>
       </div>
     );
   }
+
+  const currentTabMeta = TABS.find((t) => t.id === activeTab) || TABS[0];
 
   const maxTrabKilos = Math.max(
     1,
@@ -513,6 +1414,11 @@ export default function App() {
   const recFiltradas = recolecciones.filter((r) =>
     filtroTrabajador ? String(r.trabajador_id) === filtroTrabajador : true
   );
+  const trabajadoresFiltrados = trabajadores.filter((t) => {
+    const q = normalizeText(busquedaTrabajador);
+    if (!q) return true;
+    return normalizeText(`${t.nombre} ${t.telefono || ''}`).includes(q);
+  });
   const ventasFiltradas = ventas.filter((v) =>
     busquedaVenta
       ? `${v.tipo_cafe} ${v.modalidad} ${v.comprador}`
@@ -550,8 +1456,14 @@ export default function App() {
 
   const ultimosPorLote = Object.values(
     abonados.reduce((acc, item) => {
-      if (!acc[item.lote] || item.fecha_abono > acc[item.lote].fecha_abono) {
-        acc[item.lote] = item;
+      const key = (item.lote || '').trim().toLowerCase();
+      const prev = acc[key];
+      if (
+        !prev ||
+        item.fecha_abono > prev.fecha_abono ||
+        (item.fecha_abono === prev.fecha_abono && Number(item.id) > Number(prev.id))
+      ) {
+        acc[key] = item;
       }
       return acc;
     }, {})
@@ -562,32 +1474,69 @@ export default function App() {
   const tieneUrgente = recordatoriosAbono.some((a) => Number(a.dias_restantes) <= 0);
 
   return (
-    <div className={`app-shell ${appInfo.isDesktop ? 'is-desktop' : ''}`}>
-      {appInfo.isDesktop && (
-        <header className="desktop-titlebar">
-          <div className="titlebar-brand">
-            <Sprout size={15} color="#4ade80" />
-            <span>Finca Cafetera — Gestión Agrícola</span>
-          </div>
-        </header>
-      )}
+    <div className={`app-shell ${appInfo.isDesktop ? 'is-desktop' : ''} ${activeTab === 'resumen' ? 'is-resumen' : ''}`}>
+      <DesktopTitlebar isDesktop={appInfo.isDesktop} />
 
+      {/* CABECERA SUPERIOR NATIVA EN CELULAR (ANDROID / IPHONE) */}
+      <header className="mobile-topbar">
+        <div className="mobile-topbar-brand">
+          <div className="mobile-topbar-logo">
+            <img src={logoFinca} alt="Finca Cafetera" />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <h1 className="mobile-topbar-title">{currentTabMeta.label}</h1>
+            <p className="mobile-topbar-sub">Finca Cafetera · v{appInfo.version}</p>
+          </div>
+        </div>
+
+        <div className="mobile-topbar-actions">
+          {deferredInstallPrompt ? (
+            <button
+              type="button"
+              className="mobile-icon-btn"
+              title="Instalar en celular"
+              aria-label="Instalar aplicación en el celular"
+              onClick={handleInstallPwa}
+            >
+              <Download size={19} color="#86efac" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="mobile-icon-btn"
+              title="Conexión celular"
+              aria-label="Guía de instalación en celular"
+              onClick={() => {
+                refreshAppInfo();
+                setShowMobileModal(true);
+              }}
+            >
+              <Smartphone size={19} />
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* BARRA LATERAL DE ESCRITORIO */}
       <aside className="sidebar">
-        <img src={ramaSidebar} alt="" className="sidebar-decor-branch" aria-hidden="true" />
-        <div className="brand" style={{ position: 'relative', zIndex: 2 }}>
-          <img src={logoFinca} alt="Finca Cafetera" className="brand-logo-img" />
+        <div className="brand">
+          <div className="brand-logo-wrap">
+            <img src={logoFinca} alt="Finca Cafetera" className="brand-logo-img" />
+          </div>
           <div>
             <h1>Finca Cafetera</h1>
             <p>Gestión Agrícola</p>
           </div>
         </div>
 
-        <nav className="nav-list" style={{ position: 'relative', zIndex: 2 }}>
+        <nav className="nav-list" aria-label="Menú principal">
           {TABS.map((t) => {
             const Icon = t.icon;
             return (
               <button
                 key={t.id}
+                type="button"
+                aria-current={activeTab === t.id ? 'page' : undefined}
                 className={`nav-btn ${activeTab === t.id ? 'active' : ''}`}
                 onClick={() => setActiveTab(t.id)}
               >
@@ -599,17 +1548,19 @@ export default function App() {
         </nav>
 
         <div className="sidebar-footer">
-          <strong>Datos cifrados en este PC</strong>
+          <strong>Guardado en este PC</strong>
           <br />
           Versión {appInfo.version}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
+          <div className="sidebar-footer-actions">
             <button
               className="btn btn-secondary btn-sm"
               style={{ width: '100%' }}
-              onClick={() => setShowSecurityModal(true)}
+              onClick={() => {
+                refreshAppInfo();
+                setShowMobileModal(true);
+              }}
             >
-              {authState.lockEnabled ? <Lock size={13} /> : <Unlock size={13} />}
-              {authState.lockEnabled ? 'Contraseña activa' : 'Proteger con clave'}
+              <Smartphone size={13} /> Usar en celular (Wi-Fi)
             </button>
             {appInfo.isDesktop && (
               <button
@@ -631,18 +1582,16 @@ export default function App() {
         </div>
       </aside>
 
+      {/* CONTENIDO PRINCIPAL */}
       <main className="main-content">
-        <img src={ramaSuperior} alt="" className="hero-top-branch" aria-hidden="true" />
-        <img src={footerIzquierda} alt="" className="footer-decor-left" aria-hidden="true" />
-        <img src={footerDerecha} alt="" className="footer-decor-right" aria-hidden="true" />
-
-        <div className="topbar" style={{ position: 'relative', zIndex: 2 }}>
+        <div className="topbar">
           <div className="topbar-title-wrap">
-            <img src={hojasHero} alt="" className="topbar-leaves-img" />
+            <div className="topbar-icon-badge" aria-hidden="true">
+              {React.createElement(currentTabMeta.icon, { size: 22 })}
+            </div>
             <div>
-              <h2>{TABS.find((t) => t.id === activeTab)?.label}</h2>
-              <p>Control de cosecha, ventas, caja, abonos y fertilización</p>
-              <div className="topbar-underline" />
+              <h2>{currentTabMeta.label}</h2>
+              <p>{currentTabMeta.subtitle}</p>
             </div>
           </div>
 
@@ -650,8 +1599,9 @@ export default function App() {
             {activeTab === 'resumen' && (
               <>
                 <div className="filter-pill">
-                  <label>Desde</label>
+                  <label htmlFor="filtro-desde">Desde</label>
                   <input
+                    id="filtro-desde"
                     type="date"
                     value={desde}
                     onChange={(e) => {
@@ -661,8 +1611,9 @@ export default function App() {
                   />
                 </div>
                 <div className="filter-pill">
-                  <label>Hasta</label>
+                  <label htmlFor="filtro-hasta">Hasta</label>
                   <input
+                    id="filtro-hasta"
                     type="date"
                     value={hasta}
                     onChange={(e) => {
@@ -685,9 +1636,48 @@ export default function App() {
                 )}
               </>
             )}
+
             <button
-              className="avatar-btn"
-              title="Seguridad de acceso"
+              type="button"
+              className={`status-pill desktop-only ${syncing ? 'syncing' : !isOnline ? 'offline' : ''}`}
+              title="Estado de conexión y sincronización automática"
+              onClick={() => setActiveTab('ajustes')}
+            >
+              {syncing ? (
+                <RefreshCw size={14} />
+              ) : isOnline ? (
+                <Cloud size={14} />
+              ) : (
+                <WifiOff size={14} />
+              )}
+              <span>
+                {syncing
+                  ? 'Sincronizando...'
+                  : !isOnline
+                  ? `Sin internet${pendingQueueCount > 0 ? ` (${pendingQueueCount})` : ''}`
+                  : pendingQueueCount > 0
+                  ? `${pendingQueueCount} pendiente(s)`
+                  : 'Conectado'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="topbar-action-pill desktop-only"
+              title="Conectar Android o iPhone"
+              onClick={() => {
+                refreshAppInfo();
+                setShowMobileModal(true);
+              }}
+            >
+              <Smartphone size={16} color="#15803d" />
+              <span>Celular</span>
+            </button>
+
+            <button
+              type="button"
+              className="avatar-btn desktop-only"
+              title="Seguridad y bloqueo de sesión"
               onClick={() => setShowSecurityModal(true)}
             >
               {authState.lockEnabled ? <Lock size={17} color="#15803d" /> : <User size={18} />}
@@ -696,7 +1686,7 @@ export default function App() {
         </div>
 
         {feedback.text && (
-          <div className={`alert-banner ${feedback.type === 'error' ? 'alert-error' : 'alert-success'}`}>
+          <div role="alert" className={`alert-banner ${feedback.type === 'error' ? 'alert-error' : 'alert-success'}`}>
             <span>{feedback.text}</span>
           </div>
         )}
@@ -730,163 +1720,84 @@ export default function App() {
           </div>
         )}
 
-        {showSecurityModal && (
-          <div className="panel" style={{ borderColor: 'var(--green-700)' }}>
-            <div className="panel-header">
-              <h3 className="panel-title">
-                <Lock size={17} /> Seguridad de acceso
-              </h3>
-              <button className="btn btn-secondary btn-sm" onClick={() => setShowSecurityModal(false)}>
-                <X size={14} /> Cerrar
-              </button>
-            </div>
-            <form onSubmit={handleSavePin} className="form-grid" style={{ alignItems: 'end' }}>
-              <div className="field">
-                <label>Nueva contraseña (dejar vacía para quitar bloqueo)</label>
-                <input
-                  type="password"
-                  value={newPinInput}
-                  onChange={(e) => setNewPinInput(e.target.value)}
-                  placeholder="Mínimo 4 caracteres"
-                />
-              </div>
-              <div>
-                <button type="submit" className="btn btn-primary">
-                  Guardar clave
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
-
         {loading && !resumen ? (
           <div className="panel empty-state">Cargando datos de la finca...</div>
         ) : (
           <>
             {activeTab === 'resumen' && resumen && (
-              <>
+              <div className="resumen-screen">
                 <div className="kpi-grid">
                   <div className="kpi-card kpi-mint">
-                    <div className="kpi-header">
-                      <img src={iconoGranoCafe} alt="" className="kpi-asset-icon" />
+                    <div className="kpi-header space-between">
                       <span>Café recogido</span>
+                      <span className="kpi-icon-pill coffee"><Coffee size={18} /></span>
                     </div>
                     <div className="kpi-value">{formatKg(resumen.kpis.cafe_recogido_kg)}</div>
                     <div className="kpi-sub">
-                      ↑ Por pagar a recolectores: {formatCOP(resumen.kpis.nomina_pendiente)}
+                      Por pagar: {formatCOP(resumen.kpis.nomina_pendiente)}
                     </div>
                   </div>
 
                   <div className="kpi-card kpi-sky">
-                    <div className="kpi-header">
-                      <img src={iconoCarrito} alt="" className="kpi-asset-icon" />
+                    <div className="kpi-header space-between">
                       <span>Café vendido</span>
+                      <span className="kpi-icon-pill amber"><ShoppingBag size={18} /></span>
                     </div>
                     <div className="kpi-value">{formatKg(resumen.kpis.cafe_vendido_kg)}</div>
                     <div className="kpi-sub">Facturado: {formatCOP(resumen.kpis.ventas_total)}</div>
                   </div>
 
                   <div className="kpi-card kpi-emerald">
-                    <div className="kpi-header">
-                      <img src={iconoMonedas} alt="" className="kpi-asset-icon" />
+                    <div className="kpi-header space-between">
                       <span>Dinero ingresado</span>
+                      <span className="kpi-icon-pill green"><TrendingUp size={18} /></span>
                     </div>
                     <div className="kpi-value" style={{ color: 'var(--green-700)' }}>
                       {formatCOP(resumen.kpis.total_ingresos)}
                     </div>
-                    <div className="kpi-sub">Entradas totales registradas</div>
+                    <div className="kpi-sub">Entradas registradas</div>
                   </div>
 
                   <div className="kpi-card kpi-rose">
-                    <div className="kpi-header">
-                      <img src={iconoBilletera} alt="" className="kpi-asset-icon" />
+                    <div className="kpi-header space-between">
                       <span>Dinero salido</span>
+                      <span className="kpi-icon-pill red"><TrendingDown size={18} /></span>
                     </div>
                     <div className="kpi-value" style={{ color: 'var(--red-700)' }}>
                       {formatCOP(resumen.kpis.total_egresos)}
                     </div>
-                    <div className="kpi-sub">
-                      Saldo en abonos: {formatCOP(resumen.kpis.saldo_abonos_pendiente)}
-                    </div>
+                    <div className="kpi-sub">Pagos, compras y gastos</div>
                   </div>
 
                   <div className="kpi-card kpi-hero">
-                    <div className="kpi-header">
-                      <img src={iconoEstadisticas} alt="" className="kpi-asset-icon" />
+                    <div className="kpi-header space-between">
                       <span>Saldo neto en caja</span>
+                      <span className="kpi-icon-pill hero"><Landmark size={18} /></span>
                     </div>
                     <div className="kpi-value">{formatCOP(resumen.kpis.saldo_neto)}</div>
-                    <div className="kpi-sub">↑ Ingresos menos salidas</div>
+                    <div className="kpi-sub">Ingresos menos salidas</div>
                   </div>
                 </div>
 
-                <div className="two-col">
-                  <div className="panel">
-                    <div className="panel-header">
-                      <h3 className="panel-title">
-                        <Calendar size={17} /> Próximos abonos y fechas de pago
-                      </h3>
-                      <button className="btn btn-secondary btn-sm" onClick={() => setActiveTab('abonados')}>
-                        Ver todos →
-                      </button>
-                    </div>
-                    {resumen.abonos_pagos_proximos.length === 0 ? (
-                      <div className="empty-state">
-                        <div className="empty-icon"><Calendar size={20} /></div>
-                        <div>No hay abonos o saldos pendientes registrados.</div>
-                        <button className="btn btn-secondary btn-sm" onClick={() => setActiveTab('abonados')}>
-                          <Plus size={14} /> Registrar abono
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="table-wrap">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>A quién / Cuenta</th>
-                              <th className="num">Saldo</th>
-                              <th>Próximo</th>
-                              <th>Estado</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {resumen.abonos_pagos_proximos.map((a) => (
-                              <tr key={a.id}>
-                                <td>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-                                    <span
-                                      style={{
-                                        width: 28,
-                                        height: 28,
-                                        borderRadius: '999px',
-                                        background: '#dcfce7',
-                                        color: '#15803d',
-                                        display: 'grid',
-                                        placeItems: 'center',
-                                        flexShrink: 0,
-                                      }}
-                                    >
-                                      <User size={14} />
-                                    </span>
-                                    <div>
-                                      <strong>{a.beneficiario}</strong>
-                                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                                        {a.concepto}
-                                      </div>
-                                    </div>
-                                  </div>
-                                </td>
-                                <td className="num"><strong>{formatCOP(a.saldo_pendiente)}</strong></td>
-                                <td>{a.proximo_abono}</td>
-                                <td><StatusBadge estado={a.estado} dias={a.dias_restantes} /></td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
+                {/* ACCIONES RÁPIDAS TÁCTILES EN CELULAR (STITCH MOBILE) */}
+                <div className="mobile-quick-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => setActiveTab('recoleccion')}
+                  >
+                    <Plus size={17} /> Registrar recolección
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setActiveTab('ventas')}
+                  >
+                    <Plus size={17} color="#15803d" /> Registrar venta
+                  </button>
+                </div>
 
+                <div className="single-panel-row">
                   <div className="panel">
                     <div className="panel-header">
                       <h3 className="panel-title">
@@ -906,7 +1817,7 @@ export default function App() {
                       </div>
                     ) : (
                       <div className="table-wrap">
-                        <table>
+                        <table className="responsive-table">
                           <thead>
                             <tr>
                               <th>Lote</th>
@@ -918,10 +1829,12 @@ export default function App() {
                           <tbody>
                             {resumen.alertas_abonado.map((a) => (
                               <tr key={a.id}>
-                                <td><strong>{a.lote}</strong></td>
-                                <td>{a.fecha_abono}</td>
-                                <td><strong>{a.proximo_abono}</strong></td>
-                                <td><StatusBadge estado={a.estado} dias={a.dias_restantes} /></td>
+                                <td data-label="Lote"><strong>{a.lote}</strong></td>
+                                <td data-label="Última">{a.fecha_abono}</td>
+                                <td data-label="Próxima"><strong>{a.proximo_abono}</strong></td>
+                                <td data-label="Estado">
+                                  <StatusBadge estado={a.estado} dias={a.dias_restantes} />
+                                </td>
                               </tr>
                             ))}
                           </tbody>
@@ -986,7 +1899,7 @@ export default function App() {
                       resumen.ventas_por_modalidad.map((v) => (
                         <div className="bar-row" key={v.modalidad}>
                           <div className="bar-meta">
-                            <span><strong>{v.modalidad}</strong> ({v.kilos} kg)</span>
+                            <span><strong>{v.modalidad}</strong> ({formatKg(v.kilos)})</span>
                             <span>{formatCOP(v.total)}</span>
                           </div>
                           <div className="bar-track">
@@ -1002,11 +1915,31 @@ export default function App() {
                     )}
                   </div>
                 </div>
-              </>
+              </div>
             )}
 
             {activeTab === 'trabajadores' && (
               <>
+                <div className="mobile-subtabs" role="tablist" aria-label="Secciones de cosecha">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={false}
+                    className="mobile-subtab-btn"
+                    onClick={() => setActiveTab('recoleccion')}
+                  >
+                    Recolección
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={true}
+                    className="mobile-subtab-btn active"
+                    onClick={() => setActiveTab('trabajadores')}
+                  >
+                    Trabajadores
+                  </button>
+                </div>
                 <div className="panel">
                   <div className="panel-header">
                     <h3 className="panel-title">
@@ -1026,10 +1959,11 @@ export default function App() {
                     )}
                   </div>
                   <form onSubmit={handleSubmitTrabajador}>
-                    <div className="form-grid">
+                    <div className="form-grid form-grid-2">
                       <div className="field">
-                        <label>Nombre completo</label>
+                        <label htmlFor="trab-nombre">Nombre completo</label>
                         <input
+                          id="trab-nombre"
                           type="text"
                           required
                           value={nuevoTrabajador.nombre}
@@ -1040,26 +1974,15 @@ export default function App() {
                         />
                       </div>
                       <div className="field">
-                        <label>Teléfono / Celular</label>
+                        <label htmlFor="trab-tel">Teléfono / Celular</label>
                         <input
-                          type="text"
+                          id="trab-tel"
+                          type="tel"
                           value={nuevoTrabajador.telefono}
                           onChange={(e) =>
                             setNuevoTrabajador({ ...nuevoTrabajador, telefono: e.target.value })
                           }
                           placeholder="Ej. 312 456 7890"
-                        />
-                      </div>
-                      <div className="field">
-                        <label>Tarifa base por kilo ($)</label>
-                        <input
-                          type="number"
-                          min="1"
-                          required
-                          value={nuevoTrabajador.tarifa_kg}
-                          onChange={(e) =>
-                            setNuevoTrabajador({ ...nuevoTrabajador, tarifa_kg: e.target.value })
-                          }
                         />
                       </div>
                     </div>
@@ -1074,69 +1997,101 @@ export default function App() {
                 <div className="panel">
                   <div className="panel-header">
                     <h3 className="panel-title">
-                      <Users size={18} /> Equipo de trabajadores ({trabajadores.length})
+                      <Users size={18} /> Equipo de trabajadores ({trabajadoresFiltrados.length})
                     </h3>
+                    {trabajadores.length > 0 && (
+                      <input
+                        type="text"
+                        aria-label="Buscar trabajador"
+                        value={busquedaTrabajador}
+                        onChange={(e) => setBusquedaTrabajador(e.target.value)}
+                        placeholder="Buscar por nombre o teléfono..."
+                      />
+                    )}
                   </div>
-                  {trabajadores.length === 0 ? (
-                    <div className="empty-state">No hay trabajadores activos registrados.</div>
+                  {trabajadoresFiltrados.length === 0 ? (
+                    <div className="empty-state">
+                      <div className="empty-icon"><Users size={20} /></div>
+                      <div>
+                        {busquedaTrabajador
+                          ? 'No se encontraron trabajadores con ese nombre.'
+                          : 'No hay trabajadores activos registrados.'}
+                      </div>
+                      {busquedaTrabajador && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => setBusquedaTrabajador('')}
+                        >
+                          Limpiar búsqueda
+                        </button>
+                      )}
+                    </div>
                   ) : (
                     <div className="table-wrap">
-                      <table>
+                      <table className="responsive-table">
                         <thead>
                           <tr>
                             <th>Trabajador</th>
                             <th>Teléfono</th>
-                            <th className="num">Tarifa/kg</th>
                             <th className="num">Café cogido</th>
                             <th className="num">Total ganado</th>
                             <th className="num">Pendiente por pagar</th>
-                            <th></th>
+                            <th>Acciones</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {trabajadores.map((t) => (
+                          {trabajadoresFiltrados.map((t) => (
                             <tr key={t.id}>
-                              <td><strong>{t.nombre}</strong></td>
-                              <td>{t.telefono || '—'}</td>
-                              <td className="num">{formatCOP(t.tarifa_kg)}</td>
-                              <td className="num">{formatKg(t.total_kilos)}</td>
-                              <td className="num">{formatCOP(t.total_ganado)}</td>
-                              <td className="num">
+                              <td data-label="Trabajador"><strong>{t.nombre}</strong></td>
+                              <td data-label="Teléfono">{t.telefono || '—'}</td>
+                              <td data-label="Café cogido" className="num">{formatKg(t.total_kilos)}</td>
+                              <td data-label="Total ganado" className="num">{formatCOP(t.total_ganado)}</td>
+                              <td data-label="Pendiente" className="num">
                                 <span className={`badge ${t.saldo_pendiente > 0 ? 'badge-amber' : 'badge-green'}`}>
                                   {formatCOP(t.saldo_pendiente)}
                                 </span>
                               </td>
-                              <td className="num">
-                                <button
-                                  className="btn btn-secondary btn-sm"
-                                  style={{ marginRight: 4 }}
-                                  onClick={() => {
-                                    setFiltroTrabajador(String(t.id));
-                                    setActiveTab('recoleccion');
-                                  }}
-                                >
-                                  Ver recolecciones
-                                </button>
-                                <button
-                                  className="btn btn-secondary btn-sm"
-                                  style={{ marginRight: 4 }}
-                                  onClick={() => {
-                                    setEditTrabId(t.id);
-                                    setNuevoTrabajador({
-                                      nombre: t.nombre,
-                                      telefono: t.telefono || '',
-                                      tarifa_kg: t.tarifa_kg,
-                                    });
-                                  }}
-                                >
-                                  <Pencil size={13} />
-                                </button>
-                                <button
-                                  className="btn btn-danger-ghost"
-                                  onClick={() => handleDelete(() => api.deleteTrabajador(t.id), 'Trabajador')}
-                                >
-                                  <Trash2 size={15} />
-                                </button>
+                              <td className="num actions-cell">
+                                <div className="row-actions">
+                                  <button
+                                    className="btn btn-secondary btn-sm"
+                                    onClick={() => {
+                                      setFiltroTrabajador(String(t.id));
+                                      setActiveTab('recoleccion');
+                                    }}
+                                  >
+                                    Ver cosecha
+                                  </button>
+                                  <button
+                                    className="btn btn-secondary btn-sm"
+                                    title="Editar trabajador"
+                                    onClick={() => {
+                                      setEditTrabId(t.id);
+                                      setNuevoTrabajador({
+                                        nombre: t.nombre,
+                                        telefono: t.telefono || '',
+                                        tarifa_kg: t.tarifa_kg,
+                                      });
+                                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                                    }}
+                                  >
+                                    <Pencil size={13} />
+                                  </button>
+                                  <button
+                                    className="btn btn-danger-ghost"
+                                    title="Eliminar trabajador"
+                                    onClick={() =>
+                                      requestDelete(
+                                        () => api.deleteTrabajador(t.id),
+                                        'Trabajador',
+                                        `¿Deseas retirar a "${t.nombre}" de la lista activa?`
+                                      )
+                                    }
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -1150,13 +2105,33 @@ export default function App() {
 
             {activeTab === 'recoleccion' && (
               <>
+                <div className="mobile-subtabs" role="tablist" aria-label="Secciones de cosecha">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={true}
+                    className="mobile-subtab-btn active"
+                    onClick={() => setActiveTab('recoleccion')}
+                  >
+                    Recolección
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={false}
+                    className="mobile-subtab-btn"
+                    onClick={() => setActiveTab('trabajadores')}
+                  >
+                    Trabajadores
+                  </button>
+                </div>
                 <div className="panel">
                   <div className="panel-header">
                     <h3 className="panel-title">
                       {editRecId ? <Pencil size={17} /> : <Plus size={18} />}
                       {editRecId ? 'Editar recolección' : 'Registrar café cogido'}
                     </h3>
-                    <div style={{ display: 'flex', gap: 6 }}>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       <button
                         className="btn btn-secondary btn-sm"
                         onClick={() => setActiveTab('trabajadores')}
@@ -1168,7 +2143,13 @@ export default function App() {
                           className="btn btn-secondary btn-sm"
                           onClick={() => {
                             setEditRecId(null);
-                            setNuevaRec((prev) => ({ ...prev, kilos: '', notas: '', pagado: false }));
+                            setNuevaRec((prev) => ({
+                              ...prev,
+                              fecha: getLocalToday(),
+                              kilos: '',
+                              notas: '',
+                              pagado: false,
+                            }));
                           }}
                         >
                           Cancelar
@@ -1176,6 +2157,15 @@ export default function App() {
                       )}
                     </div>
                   </div>
+                  {trabajadores.length === 0 ? (
+                    <div className="empty-state">
+                      <div className="empty-icon"><Users size={22} /></div>
+                      <div><strong>Primero registra un trabajador</strong> para empezar a anotar la recolección.</div>
+                      <button className="btn btn-primary btn-sm" onClick={() => setActiveTab('trabajadores')}>
+                        <Plus size={14} /> Agregar primer trabajador
+                      </button>
+                    </div>
+                  ) : (
                   <form onSubmit={handleSubmitRecoleccion}>
                     <div className="form-grid">
                       <div className="field">
@@ -1189,38 +2179,36 @@ export default function App() {
                       </div>
                       <div className="field">
                         <label>Trabajador</label>
-                        <select
-                          required
+                        <WorkerAutocomplete
+                          workers={trabajadores}
                           value={nuevaRec.trabajador_id}
-                          onChange={(e) => {
-                            const t = trabajadores.find((x) => String(x.id) === e.target.value);
-                            setNuevaRec({
-                              ...nuevaRec,
-                              trabajador_id: e.target.value,
-                              tarifa_kg: t ? t.tarifa_kg : nuevaRec.tarifa_kg,
-                            });
-                          }}
-                        >
-                          <option value="">Seleccionar...</option>
-                          {trabajadores.map((t) => (
-                            <option key={t.id} value={t.id}>
-                              {t.nombre}
-                            </option>
-                          ))}
-                        </select>
+                          required
+                          ariaLabel="Seleccionar trabajador"
+                          placeholder="Escribe el nombre para buscar..."
+                          onChange={(id, t) =>
+                            setNuevaRec((prev) => ({
+                              ...prev,
+                              trabajador_id: id,
+                              tarifa_kg: t ? t.tarifa_kg : prev.tarifa_kg,
+                            }))
+                          }
+                        />
                       </div>
                       <div className="field">
                         <label>Lote / Sector</label>
-                        <input
-                          type="text"
+                        <LoteAutocomplete
+                          lotes={lotes}
                           value={nuevaRec.lote}
-                          onChange={(e) => setNuevaRec({ ...nuevaRec, lote: e.target.value })}
+                          ariaLabel="Lote o sector de recolección"
+                          placeholder="Ej. Lote El Mirador"
+                          onChange={(val) => setNuevaRec((prev) => ({ ...prev, lote: val }))}
                         />
                       </div>
                       <div className="field">
                         <label>Kilos recogidos</label>
                         <input
                           type="number"
+                          inputMode="decimal"
                           step="0.1"
                           min="0.1"
                           required
@@ -1266,87 +2254,116 @@ export default function App() {
                       </button>
                     </div>
                   </form>
+                  )}
                 </div>
 
                 <div className="panel">
                   <div className="panel-header">
-                    <h3 className="panel-title">Historial de recolecciones</h3>
-                    <select
-                      value={filtroTrabajador}
-                      onChange={(e) => setFiltroTrabajador(e.target.value)}
-                      style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border)' }}
-                    >
-                      <option value="">Todos los trabajadores</option>
-                      {trabajadores.map((t) => (
-                        <option key={t.id} value={t.id}>{t.nombre}</option>
-                      ))}
-                    </select>
+                    <h3 className="panel-title">Historial de recolecciones ({recFiltradas.length})</h3>
+                    <div className="header-autocomplete-box">
+                      <WorkerAutocomplete
+                        workers={trabajadores}
+                        value={filtroTrabajador}
+                        allowAllLabel="Todos los trabajadores"
+                        ariaLabel="Filtrar recolecciones por trabajador"
+                        placeholder="Filtrar por trabajador..."
+                        onChange={(id) => setFiltroTrabajador(id)}
+                      />
+                    </div>
                   </div>
-                  <div className="table-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Fecha</th>
-                          <th>Trabajador</th>
-                          <th>Lote</th>
-                          <th className="num">Kilos</th>
-                          <th className="num">Devengado</th>
-                          <th>Estado</th>
-                          <th></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {recFiltradas.map((r) => (
-                          <tr key={r.id}>
-                            <td>{r.fecha}</td>
-                            <td><strong>{r.trabajador_nombre}</strong></td>
-                            <td>{r.lote}</td>
-                            <td className="num">{formatKg(r.kilos)}</td>
-                            <td className="num"><strong>{formatCOP(r.total_pagar)}</strong></td>
-                            <td>
-                              {r.pagado ? (
-                                <span className="badge badge-green">Pagado</span>
-                              ) : (
-                                <button
-                                  className="btn btn-secondary btn-sm"
-                                  onClick={() => handlePagarRecoleccion(r.id)}
-                                >
-                                  Marcar pagado
-                                </button>
-                              )}
-                            </td>
-                            <td className="num">
-                              <button
-                                className="btn btn-secondary btn-sm"
-                                style={{ marginRight: 4 }}
-                                onClick={() => {
-                                  setEditRecId(r.id);
-                                  setNuevaRec({
-                                    fecha: r.fecha,
-                                    trabajador_id: String(r.trabajador_id),
-                                    lote: r.lote,
-                                    kilos: r.kilos,
-                                    tarifa_kg: r.tarifa_kg,
-                                    pagado: Boolean(r.pagado),
-                                    metodo_pago: 'Efectivo',
-                                    notas: r.notas || '',
-                                  });
-                                }}
-                              >
-                                <Pencil size={13} />
-                              </button>
-                              <button
-                                className="btn btn-danger-ghost"
-                                onClick={() => handleDelete(() => api.deleteRecoleccion(r.id), 'Registro')}
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </td>
+                  {recFiltradas.length === 0 ? (
+                    <div className="empty-state">
+                      <div className="empty-icon"><ClipboardList size={20} /></div>
+                      <div>
+                        {filtroTrabajador
+                          ? 'No hay recolecciones para el trabajador seleccionado.'
+                          : 'No hay recolecciones registradas todavía.'}
+                      </div>
+                      {filtroTrabajador && (
+                        <button className="btn btn-secondary btn-sm" onClick={() => setFiltroTrabajador('')}>
+                          Limpiar filtro
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="table-wrap">
+                      <table className="responsive-table">
+                        <thead>
+                          <tr>
+                            <th>Fecha</th>
+                            <th>Trabajador</th>
+                            <th>Lote</th>
+                            <th className="num">Kilos</th>
+                            <th className="num">Devengado</th>
+                            <th>Estado</th>
+                            <th>Acciones</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                        </thead>
+                        <tbody>
+                          {recFiltradas.map((r) => (
+                            <tr key={r.id}>
+                              <td data-label="Fecha">{r.fecha}</td>
+                              <td data-label="Trabajador"><strong>{r.trabajador_nombre}</strong></td>
+                              <td data-label="Lote">{r.lote}</td>
+                              <td data-label="Kilos" className="num">{formatKg(r.kilos)}</td>
+                              <td data-label="Devengado" className="num">
+                                <strong>{formatCOP(r.total_pagar)}</strong>
+                              </td>
+                              <td data-label="Estado">
+                                {r.pagado ? (
+                                  <span className="badge badge-green">Pagado</span>
+                                ) : (
+                                  <button
+                                    className="btn btn-secondary btn-sm"
+                                    onClick={() => handlePagarRecoleccion(r.id)}
+                                  >
+                                    Marcar pagado
+                                  </button>
+                                )}
+                              </td>
+                              <td className="num actions-cell">
+                                <div className="row-actions">
+                                  <button
+                                    className="btn btn-secondary btn-sm"
+                                    title="Editar recolección"
+                                    onClick={() => {
+                                      setEditRecId(r.id);
+                                      setNuevaRec({
+                                        fecha: r.fecha,
+                                        trabajador_id: String(r.trabajador_id),
+                                        lote: r.lote,
+                                        kilos: r.kilos,
+                                        tarifa_kg: r.tarifa_kg,
+                                        pagado: Boolean(r.pagado),
+                                        metodo_pago: 'Efectivo',
+                                        notas: r.notas || '',
+                                      });
+                                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                                    }}
+                                  >
+                                    <Pencil size={13} />
+                                  </button>
+                                  <button
+                                    className="btn btn-danger-ghost"
+                                    title="Eliminar registro"
+                                    onClick={() =>
+                                      requestDelete(
+                                        () => api.deleteRecoleccion(r.id),
+                                        'Registro de recolección',
+                                        `¿Eliminar la recolección de ${r.trabajador_nombre} (${r.kilos} kg)?`
+                                      )
+                                    }
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               </>
             )}
@@ -1364,7 +2381,15 @@ export default function App() {
                         className="btn btn-secondary btn-sm"
                         onClick={() => {
                           setEditVentaId(null);
-                          setNuevaVenta((prev) => ({ ...prev, kilos: '', precio_kg: '', comprador: '' }));
+                          setNuevaVenta((prev) => ({
+                            ...prev,
+                            fecha: getLocalToday(),
+                            kilos: '',
+                            precio_kg: '',
+                            comprador: '',
+                            estado_pago: 'Pagado',
+                            registrar_ingreso: true,
+                          }));
                         }}
                       >
                         Cancelar
@@ -1399,6 +2424,7 @@ export default function App() {
                         <label>Kilos vendidos</label>
                         <input
                           type="number"
+                          inputMode="decimal"
                           step="0.1"
                           min="0.1"
                           required
@@ -1448,6 +2474,16 @@ export default function App() {
                         </select>
                       </div>
                       <div className="field">
+                        <label>Estado del pago</label>
+                        <select
+                          value={nuevaVenta.estado_pago}
+                          onChange={(e) => setNuevaVenta({ ...nuevaVenta, estado_pago: e.target.value })}
+                        >
+                          <option value="Pagado">Pagado</option>
+                          <option value="Pendiente">Pendiente por cobrar</option>
+                        </select>
+                      </div>
+                      <div className="field">
                         <label>Total calculado</label>
                         <input
                           type="text"
@@ -1480,84 +2516,132 @@ export default function App() {
 
                 <div className="panel">
                   <div className="panel-header">
-                    <h3 className="panel-title">Historial de ventas</h3>
+                    <h3 className="panel-title">Historial de ventas ({ventasFiltradas.length})</h3>
                     <input
                       type="text"
+                      aria-label="Buscar ventas"
                       value={busquedaVenta}
                       onChange={(e) => setBusquedaVenta(e.target.value)}
                       placeholder="Buscar por tipo, comprador..."
-                      style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border)' }}
                     />
                   </div>
-                  <div className="table-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Fecha</th>
-                          <th>Tipo</th>
-                          <th className="num">Kilos</th>
-                          <th className="num">Total</th>
-                          <th>Cómo se vendió</th>
-                          <th>Pago</th>
-                          <th></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {ventasFiltradas.map((v) => (
-                          <tr key={v.id}>
-                            <td>{v.fecha}</td>
-                            <td><strong>{v.tipo_cafe}</strong></td>
-                            <td className="num">{formatKg(v.kilos)}</td>
-                            <td className="num"><strong>{formatCOP(v.total)}</strong></td>
-                            <td>
-                              <span className="badge badge-coffee">{v.modalidad}</span>
-                              {v.comprador && (
-                                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                                  {v.comprador}
-                                </div>
-                              )}
-                            </td>
-                            <td>{v.metodo_pago}</td>
-                            <td className="num">
-                              <button
-                                className="btn btn-secondary btn-sm"
-                                style={{ marginRight: 4 }}
-                                onClick={() => {
-                                  setEditVentaId(v.id);
-                                  setNuevaVenta({
-                                    fecha: v.fecha,
-                                    tipo_cafe: v.tipo_cafe,
-                                    kilos: v.kilos,
-                                    precio_kg: v.precio_kg,
-                                    modalidad: v.modalidad,
-                                    comprador: v.comprador || '',
-                                    metodo_pago: v.metodo_pago,
-                                    estado_pago: v.estado_pago,
-                                    registrar_ingreso: false,
-                                    notas: v.notas || '',
-                                  });
-                                }}
-                              >
-                                <Pencil size={13} />
-                              </button>
-                              <button
-                                className="btn btn-danger-ghost"
-                                onClick={() => handleDelete(() => api.deleteVenta(v.id), 'Venta')}
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </td>
+                  {ventasFiltradas.length === 0 ? (
+                    <div className="empty-state">
+                      <div className="empty-icon"><ShoppingBag size={20} /></div>
+                      <div>
+                        {busquedaVenta
+                          ? 'Sin coincidencias para tu búsqueda.'
+                          : 'No hay ventas registradas aún.'}
+                      </div>
+                      {busquedaVenta && (
+                        <button className="btn btn-secondary btn-sm" onClick={() => setBusquedaVenta('')}>
+                          Limpiar búsqueda
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="table-wrap">
+                      <table className="responsive-table">
+                        <thead>
+                          <tr>
+                            <th>Fecha</th>
+                            <th>Tipo</th>
+                            <th className="num">Kilos</th>
+                            <th className="num">Total</th>
+                            <th>Cómo se vendió</th>
+                            <th>Pago</th>
+                            <th>Acciones</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                        </thead>
+                        <tbody>
+                          {ventasFiltradas.map((v) => (
+                            <tr key={v.id}>
+                              <td data-label="Fecha">{v.fecha}</td>
+                              <td data-label="Tipo"><strong>{v.tipo_cafe}</strong></td>
+                              <td data-label="Kilos" className="num">{formatKg(v.kilos)}</td>
+                              <td data-label="Total" className="num"><strong>{formatCOP(v.total)}</strong></td>
+                              <td data-label="Modalidad">
+                                <div>
+                                  <span className="badge badge-coffee">{v.modalidad}</span>
+                                  {v.comprador && (
+                                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                                      {v.comprador}
+                                    </div>
+                                  )}
+                                </div>
+                              </td>
+                              <td data-label="Pago">{v.metodo_pago}</td>
+                              <td className="num actions-cell">
+                                <div className="row-actions">
+                                  <button
+                                    className="btn btn-secondary btn-sm"
+                                    title="Editar venta"
+                                    onClick={() => {
+                                      setEditVentaId(v.id);
+                                      setNuevaVenta({
+                                        fecha: v.fecha,
+                                        tipo_cafe: v.tipo_cafe,
+                                        kilos: v.kilos,
+                                        precio_kg: v.precio_kg,
+                                        modalidad: v.modalidad,
+                                        comprador: v.comprador || '',
+                                        metodo_pago: v.metodo_pago,
+                                        estado_pago: v.estado_pago,
+                                        registrar_ingreso: false,
+                                        notas: v.notas || '',
+                                      });
+                                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                                    }}
+                                  >
+                                    <Pencil size={13} />
+                                  </button>
+                                  <button
+                                    className="btn btn-danger-ghost"
+                                    title="Eliminar venta"
+                                    onClick={() =>
+                                      requestDelete(
+                                        () => api.deleteVenta(v.id),
+                                        'Venta',
+                                        `¿Eliminar la venta de ${v.kilos} kg (${formatCOP(v.total)})?`
+                                      )
+                                    }
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               </>
             )}
 
             {activeTab === 'dinero' && (
               <>
+                <div className="mobile-subtabs" role="tablist" aria-label="Secciones de caja">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={true}
+                    className="mobile-subtab-btn active"
+                    onClick={() => setActiveTab('dinero')}
+                  >
+                    Movimientos de caja
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={false}
+                    className="mobile-subtab-btn"
+                    onClick={() => setActiveTab('transacciones')}
+                  >
+                    Historial
+                  </button>
+                </div>
                 <div className="panel">
                   <div className="panel-header">
                     <h3 className="panel-title">
@@ -1622,6 +2706,7 @@ export default function App() {
                           required
                           value={nuevoMov.concepto}
                           onChange={(e) => setNuevoMov({ ...nuevoMov, concepto: e.target.value })}
+                          placeholder="Ej. Compra fertilizante o pago flete"
                         />
                       </div>
                       <div className="field">
@@ -1643,6 +2728,15 @@ export default function App() {
                           {METODOS_PAGO.map((m) => <option key={m}>{m}</option>)}
                         </select>
                       </div>
+                      <div className="field">
+                        <label>Tercero / Proveedor (opcional)</label>
+                        <input
+                          type="text"
+                          value={nuevoMov.tercero}
+                          onChange={(e) => setNuevoMov({ ...nuevoMov, tercero: e.target.value })}
+                          placeholder="Ej. Agroinsumos o nombre"
+                        />
+                      </div>
                     </div>
 
                     <div className="form-actions">
@@ -1655,12 +2749,13 @@ export default function App() {
 
                 <div className="panel">
                   <div className="panel-header">
-                    <h3 className="panel-title">Movimientos de caja</h3>
-                    <div style={{ display: 'flex', gap: 6 }}>
+                    <h3 className="panel-title">Movimientos de caja ({movFiltrados.length})</h3>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       {['todos', 'ingreso', 'egreso'].map((f) => (
                         <button
                           key={f}
-                          className={`btn btn-sm ${filtroMov === f ? 'btn-primary' : 'btn-secondary'}`}
+                          type="button"
+                          className={`btn btn-sm ${filtroMov === f ? 'btn-filter-active' : 'btn-filter-idle'}`}
                           onClick={() => setFiltroMov(f)}
                         >
                           {f === 'todos' ? 'Todos' : f === 'ingreso' ? 'Ingresos' : 'Egresos'}
@@ -1668,89 +2763,136 @@ export default function App() {
                       ))}
                     </div>
                   </div>
-                  <div className="table-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Fecha</th>
-                          <th>Tipo</th>
-                          <th>Categoría</th>
-                          <th>Concepto</th>
-                          <th>Método</th>
-                          <th className="num">Monto</th>
-                          <th></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {movFiltrados.map((m) => (
-                          <tr key={m.id}>
-                            <td>{m.fecha}</td>
-                            <td>
-                              <span className={`badge ${m.tipo === 'ingreso' ? 'badge-green' : 'badge-red'}`}>
-                                {m.tipo === 'ingreso' ? 'Ingreso' : 'Egreso'}
-                              </span>
-                            </td>
-                            <td>{m.categoria}</td>
-                            <td className="wrap"><strong>{m.concepto}</strong></td>
-                            <td>{m.metodo}</td>
-                            <td
-                              className="num"
-                              style={{
-                                color: m.tipo === 'ingreso' ? 'var(--green-700)' : 'var(--red-700)',
-                                fontWeight: 700,
-                              }}
-                            >
-                              {m.tipo === 'ingreso' ? '+' : '-'}{formatCOP(m.monto)}
-                            </td>
-                            <td className="num">
-                              <button
-                                className="btn btn-secondary btn-sm"
-                                style={{ marginRight: 4 }}
-                                onClick={() => {
-                                  setEditMovId(m.id);
-                                  setNuevoMov({
-                                    fecha: m.fecha,
-                                    tipo: m.tipo,
-                                    categoria: m.categoria,
-                                    concepto: m.concepto,
-                                    monto: m.monto,
-                                    metodo: m.metodo,
-                                    tercero: m.tercero || '',
-                                    notas: m.notas || '',
-                                  });
+                  {movFiltrados.length === 0 ? (
+                    <div className="empty-state">
+                      <div className="empty-icon"><Wallet size={20} /></div>
+                      <div>
+                        {filtroMov !== 'todos'
+                          ? 'No hay movimientos de este tipo.'
+                          : 'No hay movimientos de dinero registrados aún.'}
+                      </div>
+                      {filtroMov !== 'todos' && (
+                        <button className="btn btn-secondary btn-sm" onClick={() => setFiltroMov('todos')}>
+                          Ver todos
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="table-wrap">
+                      <table className="responsive-table">
+                        <thead>
+                          <tr>
+                            <th>Fecha</th>
+                            <th>Tipo</th>
+                            <th>Categoría</th>
+                            <th>Concepto</th>
+                            <th>Método</th>
+                            <th className="num">Monto</th>
+                            <th>Acciones</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {movFiltrados.map((m) => (
+                            <tr key={m.id}>
+                              <td data-label="Fecha">{m.fecha}</td>
+                              <td data-label="Tipo">
+                                <span className={`badge ${m.tipo === 'ingreso' ? 'badge-green' : 'badge-red'}`}>
+                                  {m.tipo === 'ingreso' ? 'Ingreso' : 'Egreso'}
+                                </span>
+                              </td>
+                              <td data-label="Categoría">{m.categoria}</td>
+                              <td data-label="Concepto" className="wrap"><strong>{m.concepto}</strong></td>
+                              <td data-label="Método">{m.metodo}</td>
+                              <td
+                                data-label="Monto"
+                                className="num"
+                                style={{
+                                  color: m.tipo === 'ingreso' ? 'var(--green-700)' : 'var(--red-700)',
+                                  fontWeight: 700,
                                 }}
                               >
-                                <Pencil size={13} />
-                              </button>
-                              <button
-                                className="btn btn-danger-ghost"
-                                onClick={() => handleDelete(() => api.deleteMovimiento(m.id), 'Movimiento')}
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                                {m.tipo === 'ingreso' ? '+' : '-'}{formatCOP(m.monto)}
+                              </td>
+                              <td className="num actions-cell">
+                                <div className="row-actions">
+                                  <button
+                                    className="btn btn-secondary btn-sm"
+                                    title="Editar movimiento"
+                                    onClick={() => {
+                                      setEditMovId(m.id);
+                                      setNuevoMov({
+                                        fecha: m.fecha,
+                                        tipo: m.tipo,
+                                        categoria: m.categoria,
+                                        concepto: m.concepto,
+                                        monto: m.monto,
+                                        metodo: m.metodo,
+                                        tercero: m.tercero || '',
+                                        notas: m.notas || '',
+                                      });
+                                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                                    }}
+                                  >
+                                    <Pencil size={13} />
+                                  </button>
+                                  <button
+                                    className="btn btn-danger-ghost"
+                                    title="Eliminar movimiento"
+                                    onClick={() =>
+                                      requestDelete(
+                                        () => api.deleteMovimiento(m.id),
+                                        'Movimiento',
+                                        `¿Eliminar "${m.concepto}" por ${formatCOP(m.monto)}?`
+                                      )
+                                    }
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               </>
             )}
 
             {activeTab === 'transacciones' && (
               <>
-                <div className="kpi-grid">
+                <div className="mobile-subtabs" role="tablist" aria-label="Secciones de caja">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={false}
+                    className="mobile-subtab-btn"
+                    onClick={() => setActiveTab('dinero')}
+                  >
+                    Movimientos de caja
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={true}
+                    className="mobile-subtab-btn active"
+                    onClick={() => setActiveTab('transacciones')}
+                  >
+                    Historial
+                  </button>
+                </div>
+                <div className="kpi-grid kpi-grid-4">
                   <div className="kpi-card">
-                    <div className="kpi-header">
-                      <span>Transacciones encontradas</span>
+                    <div className="kpi-header space-between">
+                      <span>Transacciones</span>
                       <span className="kpi-icon-pill coffee"><ArrowLeftRight size={16} /></span>
                     </div>
                     <div className="kpi-value">{txFiltradas.length}</div>
-                    <div className="kpi-sub">Registros según filtros aplicados</div>
+                    <div className="kpi-sub">Registros según filtros</div>
                   </div>
-                  <div className="kpi-card">
-                    <div className="kpi-header">
+                  <div className="kpi-card kpi-emerald">
+                    <div className="kpi-header space-between">
                       <span>Total entradas</span>
                       <span className="kpi-icon-pill green"><Wallet size={16} /></span>
                     </div>
@@ -1759,8 +2901,8 @@ export default function App() {
                     </div>
                     <div className="kpi-sub">Ingresos del listado</div>
                   </div>
-                  <div className="kpi-card">
-                    <div className="kpi-header">
+                  <div className="kpi-card kpi-rose">
+                    <div className="kpi-header space-between">
                       <span>Total salidas</span>
                       <span className="kpi-icon-pill red"><Wallet size={16} /></span>
                     </div>
@@ -1770,7 +2912,7 @@ export default function App() {
                     <div className="kpi-sub">Egresos del listado</div>
                   </div>
                   <div className="kpi-card kpi-hero">
-                    <div className="kpi-header">
+                    <div className="kpi-header space-between">
                       <span>Balance neto</span>
                       <span className="kpi-icon-pill hero"><ArrowLeftRight size={16} /></span>
                     </div>
@@ -1834,10 +2976,13 @@ export default function App() {
                   </div>
 
                   {txFiltradas.length === 0 ? (
-                    <div className="empty-state">No hay transacciones que coincidan con los filtros.</div>
+                    <div className="empty-state">
+                      <div className="empty-icon"><ArrowLeftRight size={20} /></div>
+                      <div>No hay transacciones que coincidan con los filtros.</div>
+                    </div>
                   ) : (
                     <div className="table-wrap">
-                      <table>
+                      <table className="responsive-table">
                         <thead>
                           <tr>
                             <th>Fecha</th>
@@ -1852,19 +2997,20 @@ export default function App() {
                         <tbody>
                           {txFiltradas.map((m) => (
                             <tr key={m.id}>
-                              <td>{m.fecha}</td>
-                              <td>
+                              <td data-label="Fecha">{m.fecha}</td>
+                              <td data-label="Tipo">
                                 <span className={`badge ${m.tipo === 'ingreso' ? 'badge-green' : 'badge-red'}`}>
                                   {m.tipo === 'ingreso' ? 'Ingreso' : 'Egreso'}
                                 </span>
                               </td>
-                              <td>
+                              <td data-label="Categoría">
                                 <strong>{m.categoria}</strong>
                               </td>
-                              <td className="wrap">{m.concepto}</td>
-                              <td>{m.tercero || '—'}</td>
-                              <td>{m.metodo}</td>
+                              <td data-label="Concepto" className="wrap">{m.concepto}</td>
+                              <td data-label="Tercero">{m.tercero || '—'}</td>
+                              <td data-label="Método">{m.metodo}</td>
                               <td
+                                data-label="Monto"
                                 className="num"
                                 style={{
                                   color: m.tipo === 'ingreso' ? 'var(--green-700)' : 'var(--red-700)',
@@ -1885,6 +3031,26 @@ export default function App() {
 
             {activeTab === 'abonados' && (
               <>
+                <div className="mobile-subtabs" role="tablist" aria-label="Abonos y ajustes">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={true}
+                    className="mobile-subtab-btn active"
+                    onClick={() => setActiveTab('abonados')}
+                  >
+                    Abonos y lotes
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={false}
+                    className="mobile-subtab-btn"
+                    onClick={() => setActiveTab('ajustes')}
+                  >
+                    Ajustes
+                  </button>
+                </div>
                 <div className="panel">
                   <div className="panel-header">
                     <h3 className="panel-title">
@@ -1895,15 +3061,16 @@ export default function App() {
                       <button
                         className="btn btn-secondary btn-sm"
                         onClick={() => {
+                          const hoy = getLocalToday();
                           setEditAbonoLoteId(null);
                           setNuevoAbono({
                             lote: 'Lote El Mirador',
-                            fecha_abono: TODAY,
+                            fecha_abono: hoy,
                             producto: 'NPK 17-6-18-2',
                             cantidad: '',
                             costo: '',
                             frecuencia_dias: 90,
-                            proximo_abono: addDaysToDate(TODAY, 90),
+                            proximo_abono: addDaysToDate(hoy, 90),
                             registrar_egreso: true,
                             metodo_pago: 'Efectivo',
                             notas: '',
@@ -1918,12 +3085,13 @@ export default function App() {
                     <div className="form-grid">
                       <div className="field">
                         <label>Lote / Sector de las matas</label>
-                        <input
-                          type="text"
-                          required
+                        <LoteAutocomplete
+                          lotes={lotes}
                           value={nuevoAbono.lote}
-                          onChange={(e) => setNuevoAbono({ ...nuevoAbono, lote: e.target.value })}
+                          required
+                          ariaLabel="Lote o sector de las matas"
                           placeholder="Ej. Lote El Mirador"
+                          onChange={(val) => setNuevoAbono((prev) => ({ ...prev, lote: val }))}
                         />
                       </div>
                       <div className="field">
@@ -2033,280 +3201,107 @@ export default function App() {
                     <h3 className="panel-title">Historial de abonado de matas y próximas fechas</h3>
                   </div>
                   {abonados.length === 0 ? (
-                    <div className="empty-state">No hay fertilizaciones registradas aún.</div>
-                  ) : (
-                  <div className="table-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Lote / Sector</th>
-                          <th>Fecha abonado</th>
-                          <th>Abono y cantidad</th>
-                          <th>Próximo abonado</th>
-                          <th>Estado</th>
-                          <th></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {abonados.map((a) => (
-                          <tr key={a.id}>
-                            <td><strong>{a.lote}</strong></td>
-                            <td>{a.fecha_abono}</td>
-                            <td className="wrap">
-                              <strong>{a.producto}</strong>
-                              {(a.cantidad || a.costo > 0) && (
-                                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                                  {a.cantidad} {a.costo > 0 ? `· ${formatCOP(a.costo)}` : ''}
-                                </div>
-                              )}
-                            </td>
-                            <td><strong>{a.proximo_abono}</strong></td>
-                            <td><StatusBadge estado={a.estado} dias={a.dias_restantes} /></td>
-                            <td className="num">
-                              <button
-                                className="btn btn-secondary btn-sm"
-                                style={{ marginRight: 4 }}
-                                onClick={() =>
-                                  setNuevoAbono({
-                                    ...nuevoAbono,
-                                    lote: a.lote,
-                                    fecha_abono: TODAY,
-                                    producto: a.producto,
-                                    cantidad: a.cantidad || '',
-                                    costo: '',
-                                    frecuencia_dias: a.frecuencia_dias || 90,
-                                    proximo_abono: addDaysToDate(TODAY, a.frecuencia_dias || 90),
-                                    registrar_egreso: true,
-                                    notas: '',
-                                  })
-                                }
-                              >
-                                <RefreshCw size={13} /> Abonar hoy
-                              </button>
-                              <button
-                                className="btn btn-secondary btn-sm"
-                                style={{ marginRight: 4 }}
-                                onClick={() => {
-                                  setEditAbonoLoteId(a.id);
-                                  setNuevoAbono({
-                                    lote: a.lote,
-                                    fecha_abono: a.fecha_abono,
-                                    producto: a.producto,
-                                    cantidad: a.cantidad || '',
-                                    costo: a.costo || '',
-                                    frecuencia_dias: a.frecuencia_dias || 90,
-                                    proximo_abono: a.proximo_abono,
-                                    registrar_egreso: false,
-                                    metodo_pago: 'Efectivo',
-                                    notas: a.notas || '',
-                                  });
-                                }}
-                              >
-                                <Pencil size={13} />
-                              </button>
-                              <button
-                                className="btn btn-danger-ghost"
-                                onClick={() => handleDelete(() => api.deleteAbonado(a.id), 'Registro')}
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  )}
-                </div>
-
-                <div className="panel">
-                  <div className="panel-header">
-                    <h3 className="panel-title">
-                      <Calendar size={17} />
-                      {editAbonoPagoId ? 'Editar abono o cuota de pago' : 'Abonos y fechas de pago (adelantos o cuentas por pagar)'}
-                    </h3>
-                    {editAbonoPagoId && (
-                      <button
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => {
-                          setEditAbonoPagoId(null);
-                          setNuevoAbonoPago({
-                            fecha_abono: TODAY,
-                            beneficiario: '',
-                            concepto: '',
-                            monto_total: '',
-                            monto_abonado: '',
-                            proximo_abono: addDaysToDate(TODAY, 7),
-                            metodo_pago: 'Efectivo',
-                            registrar_egreso: true,
-                            notas: '',
-                          });
-                        }}
-                      >
-                        Cancelar
-                      </button>
-                    )}
-                  </div>
-                  <form onSubmit={handleSubmitAbonoPago}>
-                    <div className="form-grid">
-                      <div className="field">
-                        <label>Fecha del abono</label>
-                        <input
-                          type="date"
-                          required
-                          value={nuevoAbonoPago.fecha_abono}
-                          onChange={(e) => setNuevoAbonoPago({ ...nuevoAbonoPago, fecha_abono: e.target.value })}
-                        />
-                      </div>
-                      <div className="field">
-                        <label>A quién / Cuenta</label>
-                        <input
-                          type="text"
-                          required
-                          value={nuevoAbonoPago.beneficiario}
-                          onChange={(e) => setNuevoAbonoPago({ ...nuevoAbonoPago, beneficiario: e.target.value })}
-                          placeholder="Ej. Agroinsumos del Sur"
-                        />
-                      </div>
-                      <div className="field">
-                        <label>Concepto</label>
-                        <input
-                          type="text"
-                          required
-                          value={nuevoAbonoPago.concepto}
-                          onChange={(e) => setNuevoAbonoPago({ ...nuevoAbonoPago, concepto: e.target.value })}
-                          placeholder="Ej. Crédito fertilizante"
-                        />
-                      </div>
-                      <div className="field">
-                        <label>Valor total ($)</label>
-                        <input
-                          type="number"
-                          min="1"
-                          required
-                          value={nuevoAbonoPago.monto_total}
-                          onChange={(e) => setNuevoAbonoPago({ ...nuevoAbonoPago, monto_total: e.target.value })}
-                        />
-                      </div>
-                      <div className="field">
-                        <label>Monto abonado ($)</label>
-                        <input
-                          type="number"
-                          min="1"
-                          required
-                          value={nuevoAbonoPago.monto_abonado}
-                          onChange={(e) => setNuevoAbonoPago({ ...nuevoAbonoPago, monto_abonado: e.target.value })}
-                        />
-                      </div>
-                      <div className="field">
-                        <label>Saldo pendiente (auto)</label>
-                        <input type="text" disabled value={formatCOP(saldoPreviewAbono)} />
-                      </div>
-                      <div className="field">
-                        <label>Próximo pago</label>
-                        <input
-                          type="date"
-                          required
-                          value={nuevoAbonoPago.proximo_abono}
-                          onChange={(e) => setNuevoAbonoPago({ ...nuevoAbonoPago, proximo_abono: e.target.value })}
-                        />
-                      </div>
-                      <div className="field">
-                        <label>Método</label>
-                        <select
-                          value={nuevoAbonoPago.metodo_pago}
-                          onChange={(e) => setNuevoAbonoPago({ ...nuevoAbonoPago, metodo_pago: e.target.value })}
-                        >
-                          {METODOS_PAGO.map((m) => <option key={m}>{m}</option>)}
-                        </select>
-                      </div>
-                    </div>
-
-                    {!editAbonoPagoId && (
-                      <label className="checkbox-row">
-                        <input
-                          type="checkbox"
-                          checked={nuevoAbonoPago.registrar_egreso}
-                          onChange={(e) =>
-                            setNuevoAbonoPago({ ...nuevoAbonoPago, registrar_egreso: e.target.checked })
-                          }
-                        />
-                        Registrar este abono como salida de dinero en Caja
-                      </label>
-                    )}
-
-                    <div className="form-actions">
-                      <button type="submit" className="btn btn-primary">
-                        {editAbonoPagoId ? 'Actualizar abono' : 'Guardar abono de pago'}
-                      </button>
-                    </div>
-                  </form>
-
-                  {abonosPagos.length === 0 ? (
-                    <div className="empty-state" style={{ marginTop: 12 }}>
-                      No hay abonos de pago registrados aún.
+                    <div className="empty-state">
+                      <div className="empty-icon"><Sprout size={20} /></div>
+                      <div>No hay fertilizaciones registradas aún.</div>
                     </div>
                   ) : (
-                    <div className="table-wrap" style={{ marginTop: 18 }}>
-                      <table>
+                    <div className="table-wrap">
+                      <table className="responsive-table">
                         <thead>
                           <tr>
-                            <th>Fecha</th>
-                            <th>A quién / Cuenta</th>
-                            <th className="num">Total</th>
-                            <th className="num">Abonado</th>
-                            <th className="num">Saldo</th>
-                            <th>Próximo</th>
+                            <th>Lote / Sector</th>
+                            <th>Fecha abonado</th>
+                            <th>Abono y cantidad</th>
+                            <th>Próximo abonado</th>
                             <th>Estado</th>
-                            <th></th>
+                            <th>Acciones</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {abonosPagos.map((a) => (
+                          {abonados.map((a) => (
                             <tr key={a.id}>
-                              <td>{a.fecha_abono}</td>
-                              <td className="wrap">
-                                <strong>{a.beneficiario}</strong>
-                                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{a.concepto}</div>
+                              <td data-label="Lote / Sector"><strong>{a.lote}</strong></td>
+                              <td data-label="Fecha abonado">{a.fecha_abono}</td>
+                              <td data-label="Fertilizante" className="wrap">
+                                <div>
+                                  <strong>{a.producto}</strong>
+                                  {(a.cantidad || a.costo > 0) && (
+                                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                                      {a.cantidad} {a.costo > 0 ? `· ${formatCOP(a.costo)}` : ''}
+                                    </div>
+                                  )}
+                                  {a.notas && (
+                                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                                      {a.notas}
+                                    </div>
+                                  )}
+                                </div>
                               </td>
-                              <td className="num">{formatCOP(a.monto_total)}</td>
-                              <td className="num">{formatCOP(a.monto_abonado)}</td>
-                              <td className="num"><strong>{formatCOP(a.saldo_pendiente)}</strong></td>
-                              <td>{a.proximo_abono}</td>
-                              <td>
-                                {a.saldo_pendiente === 0 ? (
-                                  <span className="badge badge-green">Saldado</span>
-                                ) : (
-                                  <StatusBadge estado={a.estado} dias={a.dias_restantes} />
-                                )}
+                              <td data-label="Próximo abonado"><strong>{a.proximo_abono}</strong></td>
+                              <td data-label="Estado">
+                                <StatusBadge estado={a.estado} dias={a.dias_restantes} />
                               </td>
-                              <td className="num">
-                                <button
-                                  className="btn btn-secondary btn-sm"
-                                  style={{ marginRight: 4 }}
-                                  onClick={() => {
-                                    setEditAbonoPagoId(a.id);
-                                    setNuevoAbonoPago({
-                                      fecha_abono: a.fecha_abono,
-                                      beneficiario: a.beneficiario,
-                                      concepto: a.concepto,
-                                      monto_total: a.monto_total,
-                                      monto_abonado: a.monto_abonado,
-                                      proximo_abono: a.proximo_abono,
-                                      metodo_pago: a.metodo_pago,
-                                      registrar_egreso: false,
-                                      notas: a.notas || '',
-                                    });
-                                  }}
-                                >
-                                  <Pencil size={13} />
-                                </button>
-                                <button
-                                  className="btn btn-danger-ghost"
-                                  onClick={() => handleDelete(() => api.deleteAbonoPago(a.id), 'Abono')}
-                                >
-                                  <Trash2 size={15} />
-                                </button>
+                              <td className="num actions-cell">
+                                <div className="row-actions">
+                                  <button
+                                    className="btn btn-secondary btn-sm"
+                                    onClick={() => {
+                                      const hoy = getLocalToday();
+                                      setEditAbonoLoteId(null);
+                                      setNuevoAbono({
+                                        ...nuevoAbono,
+                                        lote: a.lote,
+                                        fecha_abono: hoy,
+                                        producto: a.producto,
+                                        cantidad: a.cantidad || '',
+                                        costo: '',
+                                        frecuencia_dias: a.frecuencia_dias || 90,
+                                        proximo_abono: addDaysToDate(hoy, a.frecuencia_dias || 90),
+                                        registrar_egreso: true,
+                                        notas: '',
+                                      });
+                                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                                    }}
+                                  >
+                                    <RefreshCw size={13} /> Abonar hoy
+                                  </button>
+                                  <button
+                                    className="btn btn-secondary btn-sm"
+                                    title="Editar fertilización"
+                                    onClick={() => {
+                                      setEditAbonoLoteId(a.id);
+                                      setNuevoAbono({
+                                        lote: a.lote,
+                                        fecha_abono: a.fecha_abono,
+                                        producto: a.producto,
+                                        cantidad: a.cantidad || '',
+                                        costo: a.costo || '',
+                                        frecuencia_dias: a.frecuencia_dias || 90,
+                                        proximo_abono: a.proximo_abono,
+                                        registrar_egreso: false,
+                                        metodo_pago: 'Efectivo',
+                                        notas: a.notas || '',
+                                      });
+                                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                                    }}
+                                  >
+                                    <Pencil size={13} />
+                                  </button>
+                                  <button
+                                    className="btn btn-danger-ghost"
+                                    title="Eliminar fertilización"
+                                    onClick={() =>
+                                      requestDelete(
+                                        () => api.deleteAbonado(a.id),
+                                        'Fertilización',
+                                        `¿Eliminar el registro de abonado de "${a.lote}"?`
+                                      )
+                                    }
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -2317,25 +3312,617 @@ export default function App() {
                 </div>
               </>
             )}
+
+            {activeTab === 'ajustes' && (
+              <>
+                <div className="mobile-subtabs" role="tablist" aria-label="Abonos y ajustes">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={false}
+                    className="mobile-subtab-btn"
+                    onClick={() => setActiveTab('abonados')}
+                  >
+                    Abonos y lotes
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={true}
+                    className="mobile-subtab-btn active"
+                    onClick={() => setActiveTab('ajustes')}
+                  >
+                    Ajustes
+                  </button>
+                </div>
+
+                <div className="settings-grid">
+                  {/* 1. Sincronización PC ↔ Celular (Supabase Cifrado y Comprimido) */}
+                  <div className="panel" style={{ marginBottom: 0 }}>
+                    <div className="panel-header">
+                      <h3 className="panel-title">
+                        <Cloud size={17} /> Sincronización PC ↔ Celular
+                      </h3>
+                      <span className={`badge ${isOnline ? 'badge-green' : 'badge-amber'}`}>
+                        {isOnline ? <Wifi size={12} /> : <WifiOff size={12} />}
+                        {isOnline ? 'En línea' : 'Sin internet'}
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
+                      <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                        Todos los cambios que hagas en el <strong>PC o en el celular</strong> se guardan
+                        localmente y se actualizan solos en ambos dispositivos usando este código de verificación.
+                      </p>
+
+                      <div className="sync-code-box">
+                        <div>
+                          <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-muted)' }}>
+                            CÓDIGO DE VERIFICACIÓN DE LA FINCA
+                          </div>
+                          <div className="sync-code-value">{syncCodeInput || syncCfg.syncCode || 'SIN CÓDIGO'}</div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleCopyUrl(syncCodeInput || syncCfg.syncCode || '')}
+                        >
+                          {copiedUrl === (syncCodeInput || syncCfg.syncCode) ? (
+                            <Check size={14} color="#15803d" />
+                          ) : (
+                            <Copy size={14} />
+                          )}
+                          Copiar
+                        </button>
+                      </div>
+
+                      <div className="field">
+                        <label htmlFor="sync-code-input">Vincular o cambiar código de finca</label>
+                        <input
+                          id="sync-code-input"
+                          type="text"
+                          value={syncCodeInput}
+                          onChange={(e) => setSyncCodeInput(e.target.value.toUpperCase())}
+                          placeholder="Ej. FINCA-8K3P2M"
+                        />
+                      </div>
+
+                      <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                        Última sincronización:{' '}
+                        <strong>
+                          {syncCfg.lastSyncAt
+                            ? new Date(syncCfg.lastSyncAt).toLocaleString('es-CO')
+                            : 'Aún no realizada'}
+                        </strong>
+                        {pendingQueueCount > 0 && (
+                          <span className="badge badge-amber" style={{ marginLeft: 8 }}>
+                            {pendingQueueCount} cambio(s) guardado(s) sin internet
+                          </span>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={syncing}
+                          onClick={() => handleSyncNow(false)}
+                        >
+                          <RefreshCw size={15} /> {syncing ? 'Sincronizando...' : 'Sincronizar ahora'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => handleSaveSyncConfig(syncCfg.enabled)}
+                        >
+                          Guardar código
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 2. Contraseña opcional de acceso */}
+                  <div className="panel" style={{ marginBottom: 0 }}>
+                    <div className="panel-header">
+                      <h3 className="panel-title">
+                        <ShieldCheck size={17} /> Contraseña opcional de la app
+                      </h3>
+                      <span className={`badge ${authState.lockEnabled ? 'badge-green' : 'badge-coffee'}`}>
+                        {authState.lockEnabled ? 'Activa' : 'Opcional (directa)'}
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
+                      <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                        Por defecto la aplicación abre <strong>directo sin pedir contraseña</strong>,
+                        mientras tus registros quedan guardados en este computador. Si deseas bloquear el acceso,
+                        puedes activar una clave aquí.
+                      </p>
+
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => setShowSecurityModal(true)}
+                        >
+                          {authState.lockEnabled ? <Lock size={15} /> : <Unlock size={15} />}
+                          {authState.lockEnabled ? 'Cambiar o desactivar contraseña' : 'Activar contraseña de acceso'}
+                        </button>
+                        {authState.lockEnabled && (
+                          <button type="button" className="btn btn-secondary" onClick={handleLogout}>
+                            <LogOut size={15} /> Bloquear ahora
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 3. Instalación en Celular (Android & iPhone) + Wi-Fi local */}
+                  <div className="panel" style={{ marginBottom: 0 }}>
+                    <div className="panel-header">
+                      <h3 className="panel-title">
+                        <Smartphone size={17} /> Celular (Android y iPhone)
+                      </h3>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      <div className="mobile-guide-card">
+                        <div>
+                          <strong>En Android (Chrome):</strong> Abre la app, toca <strong>⋮</strong> y
+                          elige <strong>«Agregar a pantalla principal»</strong> o <strong>«Instalar»</strong>.
+                        </div>
+                        <div style={{ marginTop: 6 }}>
+                          <strong>En iPhone (Safari):</strong> Toca <strong>Compartir</strong> y elige{' '}
+                          <strong>«Agregar a inicio»</strong>.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => {
+                          refreshAppInfo();
+                          setShowMobileModal(true);
+                        }}
+                      >
+                        <Wifi size={15} /> Ver enlace Wi-Fi local
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 4. Actualizaciones y Versión */}
+                  <div className="panel" style={{ marginBottom: 0 }}>
+                    <div className="panel-header">
+                      <h3 className="panel-title">
+                        <RefreshCw size={17} /> Actualizaciones y sistema
+                      </h3>
+                      <span className="badge badge-green">v{appInfo.version}</span>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                        La aplicación abre directamente sin pedir contraseña. Tus datos se guardan
+                        en este equipo y se conservan automáticamente en cada actualización.
+                      </p>
+                      {appInfo.isDesktop && (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={async () => {
+                            try {
+                              const res = await api.checkUpdates();
+                              if (res?.message) showNotice('success', res.message);
+                            } catch (err) {
+                              showNotice('error', err.message);
+                            }
+                          }}
+                        >
+                          <RefreshCw size={15} /> Buscar actualizaciones
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
           </>
         )}
       </main>
 
-      <nav className="mobile-nav">
-        {TABS.map((t) => {
+      {/* BARRA DE NAVEGACIÓN INFERIOR EN CELULAR (5 PESTAÑAS, SAFE-AREA ANDROID & IPHONE) */}
+      <nav className="mobile-nav" aria-label="Navegación principal móvil">
+        {MOBILE_PRIMARY_TABS.map((t) => {
           const Icon = t.icon;
+          const isActive = t.match.includes(activeTab);
           return (
             <button
               key={t.id}
-              className={`mobile-nav-btn ${activeTab === t.id ? 'active' : ''}`}
-              onClick={() => setActiveTab(t.id)}
+              type="button"
+              aria-current={isActive ? 'page' : undefined}
+              className={`mobile-nav-btn ${isActive ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTab(t.id);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
             >
-              <Icon size={18} />
+              <Icon size={19} />
               <span>{t.label}</span>
             </button>
           );
         })}
       </nav>
+
+      {/* MODAL DE SEGURIDAD Y BLOQUEO DE SESIÓN */}
+      {showSecurityModal && (
+        <div className="modal-backdrop" onClick={() => setShowSecurityModal(false)}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="security-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h3 id="security-modal-title">
+                <ShieldCheck size={18} /> Seguridad de acceso
+              </h3>
+              <button
+                type="button"
+                className="modal-close-btn"
+                aria-label="Cerrar"
+                onClick={() => setShowSecurityModal(false)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="mobile-guide-card">
+                <strong>Guardado local activo:</strong> Todos tus registros se guardan automáticamente en este computador.
+              </div>
+
+              {appInfo.isLocalHost ? (
+                <form onSubmit={handleUpdatePinModal} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  {authState.lockEnabled && (
+                    <div className="field">
+                      <label htmlFor="sec-current-pwd">Contraseña actual</label>
+                      <div className="pwd-input-wrap">
+                        <span className="pwd-lead-icon"><Lock size={16} /></span>
+                        <input
+                          id="sec-current-pwd"
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          autoComplete="current-password"
+                          value={currentPinInput}
+                          onChange={(e) => setCurrentPinInput(e.target.value)}
+                          placeholder="Ingresa tu contraseña actual"
+                        />
+                        <button
+                          type="button"
+                          className="pwd-toggle-btn"
+                          aria-label="Mostrar u ocultar contraseña"
+                          onClick={() => setShowPassword((v) => !v)}
+                        >
+                          {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <div className="field">
+                    <label htmlFor="sec-new-pwd">
+                      {authState.lockEnabled ? 'Nueva contraseña' : 'Crear contraseña de acceso'}
+                    </label>
+                    <div className="pwd-input-wrap">
+                      <span className="pwd-lead-icon"><KeyRound size={17} /></span>
+                      <input
+                        id="sec-new-pwd"
+                        type={showPassword ? 'text' : 'password'}
+                        minLength={4}
+                        required
+                        autoComplete="new-password"
+                        value={newPinInput}
+                        onChange={(e) => setNewPinInput(e.target.value)}
+                        placeholder="Mínimo 4 caracteres"
+                      />
+                      {!authState.lockEnabled && (
+                        <button
+                          type="button"
+                          className="pwd-toggle-btn"
+                          aria-label="Mostrar u ocultar contraseña"
+                          onClick={() => setShowPassword((v) => !v)}
+                        >
+                          {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="sec-confirm-pwd">Confirmar contraseña</label>
+                    <div className="pwd-input-wrap">
+                      <span className="pwd-lead-icon"><CheckCircle2 size={16} /></span>
+                      <input
+                        id="sec-confirm-pwd"
+                        type={showPassword ? 'text' : 'password'}
+                        minLength={4}
+                        required
+                        autoComplete="new-password"
+                        value={confirmPinInput}
+                        onChange={(e) => setConfirmPinInput(e.target.value)}
+                        placeholder="Repite la contraseña"
+                      />
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                    {authState.lockEnabled && (
+                      <>
+                        <button type="button" className="btn btn-secondary" onClick={handleDisablePin}>
+                          <Unlock size={15} /> Desactivar clave
+                        </button>
+                        <button type="button" className="btn btn-secondary" onClick={handleLogout}>
+                          <LogOut size={15} /> Bloquear sesión
+                        </button>
+                      </>
+                    )}
+                    <button type="submit" className="btn btn-primary">
+                      <Lock size={15} /> {authState.lockEnabled ? 'Actualizar clave' : 'Activar clave'}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div className="mobile-guide-card">
+                    Por seguridad, el cambio de contraseña solo puede realizarse desde el computador principal.
+                  </div>
+                  {authState.lockEnabled && (
+                    <button type="button" className="btn btn-primary" onClick={handleLogout}>
+                      <LogOut size={16} /> Bloquear sesión en este celular
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE CONEXIÓN E INSTALACIÓN EN CELULAR (ANDROID & IPHONE) */}
+      {showMobileModal && (
+        <div className="modal-backdrop" onClick={() => setShowMobileModal(false)}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="mobile-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h3 id="mobile-modal-title">
+                <Smartphone size={18} /> Usar en Celular (Android y iPhone)
+              </h3>
+              <button
+                type="button"
+                className="modal-close-btn"
+                aria-label="Cerrar"
+                onClick={() => setShowMobileModal(false)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <div>
+                  <strong style={{ fontSize: 14 }}>Conexión por red Wi-Fi local</strong>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                    Protegida con tu contraseña de administrador
+                  </div>
+                </div>
+                {appInfo.isLocalHost ? (
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${appInfo.mobileAccessEnabled ? 'btn-primary' : 'btn-secondary'}`}
+                    onClick={() => handleToggleMobileAccess(!appInfo.mobileAccessEnabled)}
+                  >
+                    {appInfo.mobileAccessEnabled ? 'Activado' : 'Pausado'}
+                  </button>
+                ) : (
+                  <span className="badge badge-green">Conectado</span>
+                )}
+              </div>
+
+              {appInfo.lanUrls && appInfo.lanUrls.length > 0 ? (() => {
+                const apkUrl = `${appInfo.lanUrls[0]}/descargar/Finca-Cafetera.apk`;
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
+                    <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', textAlign: 'center' }}>
+                      Escanea este código QR con la cámara de tu celular (mismo Wi-Fi) para descargar la app:
+                    </span>
+                    <ApkQrCode url={apkUrl} size={204} />
+                    <div className="lan-url-box" style={{ width: '100%' }}>
+                      <span>{apkUrl}</span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => handleCopyUrl(apkUrl)}
+                      >
+                        {copiedUrl === apkUrl ? <Check size={14} color="#4C6444" /> : <Copy size={14} />}
+                        {copiedUrl === apkUrl ? 'Copiado' : 'Copiar'}
+                      </button>
+                    </div>
+                    {(syncCodeInput || syncCfg.syncCode) && (
+                      <div className="sync-code-box" style={{ width: '100%' }}>
+                        <div>
+                          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>
+                            CÓDIGO DE VERIFICACIÓN
+                          </div>
+                          <div className="sync-code-value">{syncCodeInput || syncCfg.syncCode}</div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleCopyUrl(syncCodeInput || syncCfg.syncCode)}
+                        >
+                          {copiedUrl === (syncCodeInput || syncCfg.syncCode) ? <Check size={14} color="#4C6444" /> : <Copy size={14} />}
+                          Copiar
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })() : (
+                <div className="mobile-guide-card">
+                  Conecta tu computador y tu celular a la misma red Wi-Fi para ver aquí el código QR de descarga.
+                </div>
+              )}
+
+              {deferredInstallPrompt && (
+                <button type="button" className="btn btn-primary" onClick={handleInstallPwa}>
+                  <Download size={16} /> Instalar aplicación en este dispositivo
+                </button>
+              )}
+
+              <div className="mobile-guide-card">
+                <div><strong>En Android (Chrome):</strong> Abre el enlace, toca el menú <strong>⋮</strong> y elige <strong>«Agregar a pantalla principal»</strong> o <strong>«Instalar aplicación»</strong>.</div>
+                <div style={{ marginTop: 6 }}><strong>En iPhone (Safari):</strong> Abre el enlace, toca el botón <strong>Compartir</strong> y selecciona <strong>«Agregar a inicio»</strong>.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL PARA ABONAR CUOTA INCREMENTAL */}
+      {cuotaModal && (
+        <div className="modal-backdrop" onClick={() => setCuotaModal(null)}>
+          <div
+            className="modal-card"
+            style={{ maxWidth: 440 }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cuota-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h3 id="cuota-modal-title">
+                <Plus size={18} /> Abonar cuota
+              </h3>
+              <button
+                type="button"
+                className="modal-close-btn"
+                aria-label="Cerrar"
+                onClick={() => setCuotaModal(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="mobile-guide-card">
+                <strong>{cuotaModal.beneficiario}</strong> — {cuotaModal.concepto}
+                <div style={{ marginTop: 4 }}>
+                  Saldo pendiente actual: <strong>{formatCOP(cuotaModal.saldo_pendiente)}</strong>
+                </div>
+              </div>
+              <form onSubmit={handleSubmitCuota} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div className="field">
+                  <label htmlFor="cuota-monto">Valor de la cuota ($)</label>
+                  <input
+                    id="cuota-monto"
+                    type="number"
+                    min="1"
+                    max={cuotaModal.saldo_pendiente}
+                    required
+                    value={cuotaModal.monto_cuota}
+                    onChange={(e) => setCuotaModal({ ...cuotaModal, monto_cuota: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="cuota-fecha">Fecha del pago</label>
+                  <input
+                    id="cuota-fecha"
+                    type="date"
+                    required
+                    value={cuotaModal.fecha_abono}
+                    onChange={(e) => setCuotaModal({ ...cuotaModal, fecha_abono: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="cuota-proxima">Próximo pago</label>
+                  <input
+                    id="cuota-proxima"
+                    type="date"
+                    required
+                    value={cuotaModal.proximo_abono}
+                    onChange={(e) => setCuotaModal({ ...cuotaModal, proximo_abono: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="cuota-metodo">Método de pago</label>
+                  <select
+                    id="cuota-metodo"
+                    value={cuotaModal.metodo_pago}
+                    onChange={(e) => setCuotaModal({ ...cuotaModal, metodo_pago: e.target.value })}
+                  >
+                    {METODOS_PAGO.map((m) => <option key={m}>{m}</option>)}
+                  </select>
+                </div>
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={cuotaModal.registrar_egreso}
+                    onChange={(e) => setCuotaModal({ ...cuotaModal, registrar_egreso: e.target.checked })}
+                  />
+                  Registrar salida en Caja automáticamente
+                </label>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+                  <button type="button" className="btn btn-secondary" onClick={() => setCuotaModal(null)}>
+                    Cancelar
+                  </button>
+                  <button type="submit" className="btn btn-primary">
+                    Guardar cuota
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE CONFIRMACIÓN ANTES DE ELIMINAR */}
+      {confirmDialog && (
+        <div className="modal-backdrop" onClick={() => setConfirmDialog(null)}>
+          <div
+            className="modal-card"
+            style={{ maxWidth: 420 }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h3 id="confirm-modal-title">
+                <AlertTriangle size={18} /> Confirmar eliminación
+              </h3>
+              <button
+                type="button"
+                className="modal-close-btn"
+                aria-label="Cerrar"
+                onClick={() => setConfirmDialog(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>
+                {confirmDialog.detail || `¿Estás seguro de eliminar este registro (${confirmDialog.label})?`}
+              </p>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setConfirmDialog(null)}>
+                  Cancelar
+                </button>
+                <button type="button" className="btn btn-danger" onClick={executeConfirmedDelete}>
+                  <Trash2 size={15} /> Eliminar
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

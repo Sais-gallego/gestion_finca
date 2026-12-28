@@ -1,0 +1,8 @@
+{
+  "appId": "com.fincacafetera.gestion",
+  "appName": "Finca Cafetera",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}

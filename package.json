@@ -21,6 +21,12 @@
     "appId": "com.fincacafetera.gestion",
     "productName": "Finca Cafetera",
     "asar": true,
+    "extraResources": [
+      {
+        "from": "server/mobile/Finca-Cafetera.apk",
+        "to": "Finca-Cafetera.apk"
+      }
+    ],
     "files": [
       "dist/**/*",
       "electron/**/*",
@@ -63,6 +69,7 @@
       ],
       "installerSidebar": "build/installerSidebar.bmp",
       "installerHeader": "build/installerHeader.bmp",
+      "include": "build/installer.nsh",
       "shortcutName": "Finca Cafetera",
       "uninstallDisplayName": "Finca Cafetera"
     },
@@ -71,15 +78,19 @@
     }
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
     "cors": "^2.8.6",
     "electron-updater": "^6.8.11",
     "express": "^5.3.0",
     "lucide-react": "^1.94.0",
+    "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sql.js": "^1.17.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",

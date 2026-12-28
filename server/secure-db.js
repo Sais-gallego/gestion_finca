@@ -5,29 +5,42 @@ const { execFileSync } = require('node:child_process');
 const initSqlJs = require('sql.js');
 
 function addDays(dateStr, days) {
-  const date = new Date(`${dateStr}T12:00:00`);
-  date.setDate(date.getDate() + Number(days));
+  const date = new Date(`${dateStr}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + Number(days));
   return date.toISOString().slice(0, 10);
 }
 
 function windowsDpapiProtect(plainBuf) {
   const b64 = plainBuf.toString('base64');
-  const script = `Add-Type -AssemblyName System.Security; $b=[Convert]::FromBase64String('${b64}'); $e=[System.Security.Cryptography.ProtectedData]::Protect($b,$null,[System.Security.Cryptography.DataProtectionScope]::CurrentUser); [Convert]::ToBase64String($e)`;
+  const script =
+    "Add-Type -AssemblyName System.Security; " +
+    "$in = [Console]::In.ReadToEnd().Trim(); " +
+    "$b = [Convert]::FromBase64String($in); " +
+    "$ent = [Text.Encoding]::UTF8.GetBytes('FincaCafetera.DPAPI.v1'); " +
+    "$e = [System.Security.Cryptography.ProtectedData]::Protect($b, $ent, [System.Security.Cryptography.DataProtectionScope]::CurrentUser); " +
+    "[Convert]::ToBase64String($e)";
   const out = execFileSync(
     'powershell.exe',
     ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script],
-    { encoding: 'utf8', windowsHide: true }
+    { input: b64, encoding: 'utf8', windowsHide: true }
   ).trim();
   return Buffer.from(out, 'base64');
 }
 
 function windowsDpapiUnprotect(encBuf) {
   const b64 = encBuf.toString('base64');
-  const script = `Add-Type -AssemblyName System.Security; $e=[Convert]::FromBase64String('${b64}'); $b=[System.Security.Cryptography.ProtectedData]::Unprotect($e,$null,[System.Security.Cryptography.DataProtectionScope]::CurrentUser); [Convert]::ToBase64String($b)`;
+  const scriptWithEntropy =
+    "Add-Type -AssemblyName System.Security; " +
+    "$in = [Console]::In.ReadToEnd().Trim(); " +
+    "$e = [Convert]::FromBase64String($in); " +
+    "$ent = [Text.Encoding]::UTF8.GetBytes('FincaCafetera.DPAPI.v1'); " +
+    "try { $b = [System.Security.Cryptography.ProtectedData]::Unprotect($e, $ent, [System.Security.Cryptography.DataProtectionScope]::CurrentUser) } " +
+    "catch { $b = [System.Security.Cryptography.ProtectedData]::Unprotect($e, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser) }; " +
+    "[Convert]::ToBase64String($b)";
   const out = execFileSync(
     'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script],
-    { encoding: 'utf8', windowsHide: true }
+    ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', scriptWithEntropy],
+    { input: b64, encoding: 'utf8', windowsHide: true }
   ).trim();
   return Buffer.from(out, 'base64');
 }
@@ -35,13 +48,17 @@ function windowsDpapiUnprotect(encBuf) {
 function getOrCreateMasterKey(dataDir) {
   const keyFile = path.join(dataDir, 'finca.key.dpapi');
   if (fs.existsSync(keyFile)) {
-    const encryptedBuf = fs.readFileSync(keyFile);
     if (process.platform === 'win32') {
+      const encryptedBuf = fs.readFileSync(keyFile);
       try {
         return windowsDpapiUnprotect(encryptedBuf);
       } catch {
         throw new Error('Este archivo solo puede abrirse en el PC donde fue creado.');
       }
+    }
+    const hex = fs.readFileSync(keyFile, 'utf8').trim();
+    if (/^[0-9a-fA-F]{64}$/.test(hex)) {
+      return Buffer.from(hex, 'hex');
     }
     throw new Error('Este archivo solo puede abrirse en el PC donde fue creado.');
   }
@@ -51,7 +68,7 @@ function getOrCreateMasterKey(dataDir) {
     const encryptedBuf = windowsDpapiProtect(rawKey);
     fs.writeFileSync(keyFile, encryptedBuf);
   } else {
-    fs.writeFileSync(keyFile, rawKey.toString('hex'), 'utf8');
+    fs.writeFileSync(keyFile, rawKey.toString('hex'), { encoding: 'utf8', mode: 0o600 });
   }
   return rawKey;
 }
@@ -100,12 +117,27 @@ async function createSecureDb({ dataDir, wasmPath = null }) {
     db = new SQL.Database();
   }
 
+  let inTransaction = false;
+
   function persist() {
     const exported = Buffer.from(db.export());
     const encrypted = encryptBuffer(exported, key);
     const tmpFile = `${encFile}.tmp`;
     fs.writeFileSync(tmpFile, encrypted);
-    fs.renameSync(tmpFile, encFile);
+    try {
+      fs.renameSync(tmpFile, encFile);
+    } catch (err) {
+      if (err && (err.code === 'EPERM' || err.code === 'EACCES' || err.code === 'EBUSY')) {
+        fs.copyFileSync(tmpFile, encFile);
+        try {
+          fs.unlinkSync(tmpFile);
+        } catch {
+          // Ignore cleanup race
+        }
+      } else {
+        throw err;
+      }
+    }
   }
 
   db.exec(`
@@ -192,6 +224,12 @@ async function createSecureDb({ dataDir, wasmPath = null }) {
       clave TEXT PRIMARY KEY,
       valor TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS lotes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      nombre TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   function all(sql, ...params) {
@@ -214,11 +252,45 @@ async function createSecureDb({ dataDir, wasmPath = null }) {
     db.run(sql, params);
     const idRes = db.exec('SELECT last_insert_rowid() AS id');
     const lastInsertRowid = idRes?.[0]?.values?.[0]?.[0] ?? null;
-    persist();
+    if (!inTransaction) {
+      persist();
+    }
     return { lastInsertRowid };
   }
 
+  function transaction(fn) {
+    if (inTransaction) {
+      return fn();
+    }
+    inTransaction = true;
+    db.exec('BEGIN TRANSACTION');
+    try {
+      const result = fn();
+      db.exec('COMMIT');
+      inTransaction = false;
+      persist();
+      return result;
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // Ignore rollback errors
+      }
+      inTransaction = false;
+      throw err;
+    }
+  }
+
   if (!fs.existsSync(encFile)) {
+    persist();
+  }
+
+  // Migración única: desactivar la contraseña forzada heredada de versiones anteriores
+  // para que la app entre directo (la clave de instalación 1237 solo se pide en el instalador).
+  const clearedRow = get("SELECT valor FROM configuracion WHERE clave = 'pin_default_cleared_v2'");
+  if (!clearedRow) {
+    db.run("DELETE FROM configuracion WHERE clave = 'pin_hash'");
+    db.run("INSERT INTO configuracion (clave, valor) VALUES ('pin_default_cleared_v2', '1')");
     persist();
   }
 
@@ -226,6 +298,7 @@ async function createSecureDb({ dataDir, wasmPath = null }) {
     all,
     get,
     run,
+    transaction,
     persist,
     encFile,
     keyFile: path.join(dataDir, 'finca.key.dpapi'),

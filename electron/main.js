@@ -4,6 +4,7 @@ const { app, BrowserWindow, dialog, Notification } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const { createSecureDb } = require('../server/secure-db');
 const { createExpressApp } = require('../server/app');
+const { getLocalToday } = require('../server/security');
 const { loadUpdateConfig } = require('../server/update-config');
 
 app.setAppUserModelId('com.fincacafetera.gestion');
@@ -11,19 +12,29 @@ app.setAppUserModelId('com.fincacafetera.gestion');
 let mainWindow = null;
 let server = null;
 let manualCheckPending = false;
+const PREFERRED_PORT = 3847;
+
+function showSafeMessageBox(options) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    return dialog.showMessageBox(mainWindow, options);
+  }
+  return dialog.showMessageBox(options);
+}
 
 function notifyUpcomingAbonos(db) {
   if (!Notification.isSupported()) return;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getLocalToday();
   const rows = db.all(
-    `SELECT a.lote, a.proximo_abono
-     FROM abonados a
-     INNER JOIN (
-       SELECT lote, MAX(fecha_abono) AS max_fecha
-       FROM abonados
-       GROUP BY lote
-     ) latest ON a.lote = latest.lote AND a.fecha_abono = latest.max_fecha
-     GROUP BY a.lote`
+    `SELECT lote, proximo_abono
+     FROM (
+       SELECT a.lote, a.proximo_abono,
+              ROW_NUMBER() OVER (
+                PARTITION BY LOWER(TRIM(a.lote))
+                ORDER BY a.fecha_abono DESC, a.id DESC
+              ) AS rn
+       FROM abonados a
+     ) ranked
+     WHERE rn = 1`
   );
 
   const alerts = [];
@@ -44,7 +55,7 @@ function notifyUpcomingAbonos(db) {
       icon: path.join(__dirname, '..', 'build', 'icon.png'),
     });
     notif.on('click', () => {
-      if (mainWindow) {
+      if (mainWindow && !mainWindow.isDestroyed()) {
         if (mainWindow.isMinimized()) mainWindow.restore();
         mainWindow.focus();
       }
@@ -74,7 +85,7 @@ function setupAutoUpdater() {
   autoUpdater.on('update-available', (info) => {
     if (manualCheckPending) {
       manualCheckPending = false;
-      dialog.showMessageBox(mainWindow, {
+      showSafeMessageBox({
         type: 'info',
         title: 'Actualización disponible',
         message: `Se encontró la versión ${info.version} de Finca Cafetera.`,
@@ -87,7 +98,7 @@ function setupAutoUpdater() {
   autoUpdater.on('update-not-available', () => {
     if (manualCheckPending) {
       manualCheckPending = false;
-      dialog.showMessageBox(mainWindow, {
+      showSafeMessageBox({
         type: 'info',
         title: 'Sin actualizaciones',
         message: `Ya tienes la última versión (${app.getVersion()}).`,
@@ -97,7 +108,7 @@ function setupAutoUpdater() {
   });
 
   autoUpdater.on('update-downloaded', async (info) => {
-    const choice = await dialog.showMessageBox(mainWindow, {
+    const choice = await showSafeMessageBox({
       type: 'question',
       title: 'Actualización lista',
       message: `La versión ${info.version} ya está lista para instalarse.`,
@@ -114,7 +125,7 @@ function setupAutoUpdater() {
   autoUpdater.on('error', (err) => {
     if (manualCheckPending) {
       manualCheckPending = false;
-      dialog.showMessageBox(mainWindow, {
+      showSafeMessageBox({
         type: 'warning',
         title: 'No se pudo buscar actualizaciones',
         message: 'Verifica tu conexión a internet o la configuración del servidor de actualizaciones.',
@@ -127,8 +138,8 @@ function setupAutoUpdater() {
 
 async function checkForUpdates(manual = false) {
   if (!app.isPackaged) {
-    if (manual && mainWindow) {
-      dialog.showMessageBox(mainWindow, {
+    if (manual) {
+      showSafeMessageBox({
         type: 'info',
         title: 'Modo desarrollo',
         message: 'Las actualizaciones automáticas solo se ejecutan en el instalador .exe empaquetado.',
@@ -140,6 +151,27 @@ async function checkForUpdates(manual = false) {
   manualCheckPending = manual;
   await autoUpdater.checkForUpdates();
   return { status: 'checking', message: 'Buscando actualizaciones...' };
+}
+
+function listenWithFallback(httpServer, preferredPort) {
+  return new Promise((resolve, reject) => {
+    const onErrorFirst = (err) => {
+      if (err && err.code === 'EADDRINUSE') {
+        httpServer.once('error', reject);
+        httpServer.listen(0, '0.0.0.0', () => {
+          httpServer.removeListener('error', reject);
+          resolve(httpServer.address().port);
+        });
+      } else {
+        reject(err);
+      }
+    };
+    httpServer.once('error', onErrorFirst);
+    httpServer.listen(preferredPort, '0.0.0.0', () => {
+      httpServer.removeListener('error', onErrorFirst);
+      resolve(httpServer.address().port);
+    });
+  });
 }
 
 async function startDesktopApp() {
@@ -158,20 +190,18 @@ async function startDesktopApp() {
       version: app.getVersion(),
       isDesktop: true,
       checkForUpdates,
+      getPort: () => (server && server.address() ? server.address().port : null),
     },
   });
   server = http.createServer(expressApp);
 
-  await new Promise((resolve) => {
-    server.listen(0, '127.0.0.1', resolve);
-  });
-
-  const port = server.address().port;
+  const port = await listenWithFallback(server, PREFERRED_PORT);
+  const localOrigin = `http://127.0.0.1:${port}`;
 
   mainWindow = new BrowserWindow({
-    width: 1260,
-    height: 840,
-    minWidth: 400,
+    width: 1280,
+    height: 850,
+    minWidth: 380,
     minHeight: 620,
     title: 'Finca Cafetera — Gestión Agrícola',
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
@@ -186,10 +216,18 @@ async function startDesktopApp() {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
     },
   });
 
-  mainWindow.loadURL(`http://127.0.0.1:${port}`);
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
+    if (!targetUrl.startsWith(localOrigin)) {
+      event.preventDefault();
+    }
+  });
+
+  mainWindow.loadURL(localOrigin);
 
   mainWindow.webContents.on('did-fail-load', (_event, code, desc) => {
     dialog.showErrorBox('Error al cargar la interfaz', `Código ${code}: ${desc}`);
@@ -216,7 +254,7 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (mainWindow) {
+    if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
     }

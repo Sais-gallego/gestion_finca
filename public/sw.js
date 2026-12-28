@@ -1,9 +1,13 @@
-const CACHE_NAME = 'finca-cafetera-v1';
+const CACHE_NAME = 'finca-cafetera-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(['/', '/index.html', '/manifest.webmanifest']))
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        cache.addAll(['/', '/index.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'])
+      )
   );
 });
 
@@ -18,14 +22,20 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  if (url.pathname.startsWith('/api') || event.request.method !== 'GET') {
+  if (
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith('/api') ||
+    event.request.method !== 'GET'
+  ) {
     return;
   }
   event.respondWith(
     fetch(event.request)
       .then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        if (res && res.status === 200) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        }
         return res;
       })
       .catch(() => caches.match(event.request))

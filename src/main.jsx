@@ -9,7 +9,17 @@ ReactDOM.createRoot(document.getElementById('root')).render(
   </React.StrictMode>
 );
 
-if ('serviceWorker' in navigator && !window.location.hostname.startsWith('127.0.0.1')) {
+// Solicitar almacenamiento persistente en Android/iPhone para que el celular guarde los datos sin borrarlos
+if (navigator.storage && typeof navigator.storage.persist === 'function') {
+  navigator.storage.persist().catch(() => {});
+}
+
+if (
+  import.meta.env.PROD &&
+  window.isSecureContext &&
+  'serviceWorker' in navigator &&
+  !/Electron/i.test(navigator.userAgent)
+) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   });
