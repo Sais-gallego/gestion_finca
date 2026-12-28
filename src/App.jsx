@@ -579,6 +579,8 @@ export default function App() {
   const [cuotaModal, setCuotaModal] = useState(null);
   const [syncCfg, setSyncCfg] = useState({ syncCode: '', enabled: true, lastSyncAt: null });
   const [syncCodeInput, setSyncCodeInput] = useState('');
+  const [editingSyncCode, setEditingSyncCode] = useState(false);
+  const [payingRecId, setPayingRecId] = useState(null);
   const [syncing, setSyncing] = useState(false);
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   const [pendingQueueCount, setPendingQueueCount] = useState(0);
@@ -853,12 +855,12 @@ export default function App() {
     setPendingQueueCount(getOfflineQueue().length);
     initStartup();
 
-    // Sincronización automática en tiempo real cada 10 segundos cuando hay conexión y código
+    // Sincronización automática en tiempo real cada 4 segundos cuando hay conexión y código
     const rtTimer = setInterval(() => {
       if (typeof navigator !== 'undefined' && navigator.onLine && syncCodeRef.current.length >= 4 && !syncingRef.current) {
         handleSyncNow(true);
       }
-    }, 10000);
+    }, 4000);
 
     return () => {
       clearInterval(rtTimer);
@@ -1100,12 +1102,20 @@ export default function App() {
   }
 
   async function handlePagarRecoleccion(id) {
+    if (payingRecId === id) return;
+    setPayingRecId(id);
+    // Actualización instantánea en pantalla mientras guarda en segundo plano
+    setRecolecciones((prev) => prev.map((r) => (r.id === id ? { ...r, pagado: 1 } : r)));
     try {
       await api.pagarRecoleccion(id, { metodo: 'Efectivo', registrar_egreso: true });
       showNotice('success', 'Recolección marcada como pagada y anotada en gastos.');
-      loadAll();
+      await loadAll(desde, hasta, { silent: true });
+      scheduleAutoSync(500);
     } catch (err) {
+      setRecolecciones((prev) => prev.map((r) => (r.id === id ? { ...r, pagado: 0 } : r)));
       showNotice('error', err.message);
+    } finally {
+      setPayingRecId(null);
     }
   }
 
@@ -1539,30 +1549,15 @@ export default function App() {
         </div>
 
         <div className="mobile-topbar-actions">
-          {deferredInstallPrompt ? (
-            <button
-              type="button"
-              className="mobile-icon-btn"
-              title="Instalar en celular"
-              aria-label="Instalar aplicación en el celular"
-              onClick={handleInstallPwa}
-            >
-              <Download size={19} color="#86efac" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="mobile-icon-btn"
-              title="Conexión celular"
-              aria-label="Guía de instalación en celular"
-              onClick={() => {
-                refreshAppInfo();
-                setShowMobileModal(true);
-              }}
-            >
-              <Smartphone size={19} />
-            </button>
-          )}
+          <button
+            type="button"
+            className="mobile-icon-btn"
+            title="Ajustes"
+            aria-label="Abrir Ajustes"
+            onClick={() => setActiveTab('ajustes')}
+          >
+            <Settings size={19} />
+          </button>
         </div>
       </header>
 
@@ -2364,9 +2359,11 @@ export default function App() {
                                 ) : (
                                   <button
                                     className="btn btn-secondary btn-sm"
+                                    disabled={payingRecId === r.id}
                                     onClick={() => handlePagarRecoleccion(r.id)}
                                   >
-                                    Marcar pagado
+                                    {payingRecId === r.id && <RefreshCw size={13} className="fc-spin" />}
+                                    {payingRecId === r.id ? 'Guardando...' : 'Marcar pagado'}
                                   </button>
                                 )}
                               </td>
@@ -3400,73 +3397,116 @@ export default function App() {
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
                       <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                        Todos los cambios que hagas en el <strong>PC o en el celular</strong> se guardan
-                        localmente y se actualizan solos en ambos dispositivos usando este código de verificación.
+                        Los cambios se guardan en ambos equipos y se actualizan solos en tiempo real.
+                        Sin internet quedan guardados y se suben automáticamente al abrir la app.
                       </p>
 
-                      <div className="sync-code-box">
-                        <div>
-                          <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-muted)' }}>
-                            CÓDIGO DE VERIFICACIÓN DE LA FINCA
+                      {syncCfg.syncCode && !editingSyncCode ? (
+                        <>
+                          <div className="sync-code-box">
+                            <div>
+                              <div style={{ fontSize: 13, fontWeight: 700, color: '#102820' }}>
+                                PC y celular conectados
+                              </div>
+                              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                                Última actualización:{' '}
+                                <strong>
+                                  {syncCfg.lastSyncAt
+                                    ? new Date(syncCfg.lastSyncAt).toLocaleString('es-CO')
+                                    : 'En curso'}
+                                </strong>
+                              </div>
+                            </div>
+                            <span className="badge badge-green">Activo</span>
                           </div>
-                          <div className="sync-code-value">{syncCodeInput || syncCfg.syncCode || 'SIN CÓDIGO'}</div>
-                        </div>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => handleCopyUrl(syncCodeInput || syncCfg.syncCode || '')}
-                        >
-                          {copiedUrl === (syncCodeInput || syncCfg.syncCode) ? (
-                            <Check size={14} color="#15803d" />
-                          ) : (
-                            <Copy size={14} />
+
+                          {pendingQueueCount > 0 && (
+                            <span className="badge badge-amber" style={{ width: 'fit-content' }}>
+                              {pendingQueueCount} cambio(s) pendiente(s) por subir
+                            </span>
                           )}
-                          Copiar
-                        </button>
-                      </div>
 
-                      <div className="field">
-                        <label htmlFor="sync-code-input">Vincular o cambiar código de finca</label>
-                        <input
-                          id="sync-code-input"
-                          type="text"
-                          value={syncCodeInput}
-                          onChange={(e) => setSyncCodeInput(e.target.value.toUpperCase())}
-                          placeholder="Ej. FINCA-8K3P2M"
-                        />
-                      </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                            <button
+                              type="button"
+                              className="btn btn-secondary"
+                              onClick={() => {
+                                setSyncCodeInput(syncCfg.syncCode || '');
+                                setEditingSyncCode(true);
+                              }}
+                            >
+                              <Pencil size={15} /> Modificar
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-danger-ghost"
+                              style={{ border: '1px solid rgba(180, 67, 55, 0.25)', borderRadius: 12, padding: '0 16px' }}
+                              onClick={async () => {
+                                try {
+                                  await api.saveSyncConfig({ syncCode: '', enabled: false });
+                                  setSyncCfg({ syncCode: '', enabled: false, lastSyncAt: null });
+                                  setSyncCodeInput('');
+                                  setEditingSyncCode(true);
+                                  showNotice('success', 'Conexión eliminada.');
+                                } catch (err) {
+                                  showNotice('error', err.message);
+                                }
+                              }}
+                            >
+                              <Trash2 size={15} /> Eliminar
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="field">
+                            <label htmlFor="sync-code-input">Código de verificación</label>
+                            <input
+                              id="sync-code-input"
+                              type="text"
+                              value={syncCodeInput}
+                              onChange={(e) => setSyncCodeInput(e.target.value.toUpperCase())}
+                              placeholder="Ej. FINCA-8K3P2M"
+                            />
+                          </div>
 
-                      <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                        Última actualización:{' '}
-                        <strong>
-                          {syncCfg.lastSyncAt
-                            ? new Date(syncCfg.lastSyncAt).toLocaleString('es-CO')
-                            : 'Aún no realizada'}
-                        </strong>
-                        {pendingQueueCount > 0 && (
-                          <span className="badge badge-amber" style={{ marginLeft: 8 }}>
-                            {pendingQueueCount} cambio(s) guardado(s) sin internet
-                          </span>
-                        )}
-                      </div>
-
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          disabled={syncing}
-                          onClick={() => handleSyncNow(false)}
-                        >
-                          <RefreshCw size={15} /> {syncing ? 'Actualizando...' : 'Actualizar ahora'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          onClick={() => handleSaveSyncConfig(syncCfg.enabled)}
-                        >
-                          Guardar código
-                        </button>
-                      </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              onClick={async () => {
+                                await handleSaveSyncConfig(true);
+                                setEditingSyncCode(false);
+                                scheduleAutoSync(300);
+                              }}
+                            >
+                              <Check size={15} /> Conectar
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary"
+                              onClick={() => {
+                                const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+                                const rand = Array.from({ length: 6 }, () =>
+                                  chars[Math.floor(Math.random() * chars.length)]
+                                ).join('');
+                                setSyncCodeInput(`FINCA-${rand}`);
+                              }}
+                            >
+                              <RefreshCw size={15} /> Código al azar
+                            </button>
+                            {syncCfg.syncCode && (
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                onClick={() => setEditingSyncCode(false)}
+                              >
+                                Cancelar
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -3503,30 +3543,43 @@ export default function App() {
                         La aplicación abre directamente sin pedir contraseña. Tus datos se guardan
                         en este equipo y se conservan automáticamente en cada actualización.
                       </p>
-                      {appInfo.isDesktop && (
+                      {appInfo.isDesktop ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={async () => {
+                              try {
+                                const res = await api.checkUpdates();
+                                if (res?.message) showNotice('success', res.message);
+                              } catch (err) {
+                                showNotice('error', err.message);
+                              }
+                            }}
+                          >
+                            <RefreshCw size={15} /> Buscar actualizaciones de PC
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={() => handleCopyUrl(PC_GITHUB_RELEASES_URL)}
+                          >
+                            {copiedUrl === PC_GITHUB_RELEASES_URL ? <Check size={15} color="#4C6444" /> : <Download size={15} />}
+                            {copiedUrl === PC_GITHUB_RELEASES_URL ? 'Enlace de PC copiado' : 'Copiar enlace para descargar en PC'}
+                          </button>
+                        </>
+                      ) : (
                         <button
                           type="button"
                           className="btn btn-primary"
-                          onClick={async () => {
-                            try {
-                              const res = await api.checkUpdates();
-                              if (res?.message) showNotice('success', res.message);
-                            } catch (err) {
-                              showNotice('error', err.message);
-                            }
+                          onClick={() => {
+                            window.open(APK_GITHUB_URL, '_blank', 'noopener,noreferrer');
+                            showNotice('success', 'Descargando la última versión de la app para celular.');
                           }}
                         >
-                          <RefreshCw size={15} /> Buscar actualizaciones
+                          <Download size={15} /> Buscar actualización del celular
                         </button>
                       )}
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => handleCopyUrl(PC_GITHUB_RELEASES_URL)}
-                      >
-                        {copiedUrl === PC_GITHUB_RELEASES_URL ? <Check size={15} color="#4C6444" /> : <Download size={15} />}
-                        {copiedUrl === PC_GITHUB_RELEASES_URL ? 'Enlace de PC copiado' : 'Copiar enlace para descargar en PC'}
-                      </button>
                     </div>
                   </div>
                 </div>

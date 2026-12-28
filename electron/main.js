@@ -204,7 +204,7 @@ async function startDesktopApp() {
     minWidth: 380,
     minHeight: 620,
     title: 'Finca Cafetera',
-    icon: path.join(__dirname, '..', 'build', 'icon.png'),
+    icon: path.join(__dirname, '..', 'build', 'icon.ico'),
     autoHideMenuBar: true,
     fullscreenable: true,
     backgroundColor: '#F6F4EF',

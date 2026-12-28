@@ -2526,3 +2526,84 @@ tbody tr:hover {
   color: #102820;
   background: rgba(76, 100, 68, 0.14);
 }
+
+
+/* ==========================================================================
+   ESCRITORIO SIN SCROLL GLOBAL — SOLO LAS TABLAS HACEN SCROLL
+   ========================================================================== */
+@media (min-width: 769px) {
+  .app-shell {
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  .app-shell .main-content {
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 18px 24px 18px;
+  }
+
+  .app-shell .main-content > .topbar,
+  .app-shell .main-content > .reminder-banner,
+  .app-shell .main-content > .alert-banner,
+  .app-shell .main-content > .kpi-grid {
+    flex-shrink: 0;
+  }
+
+  /* En las pestañas con formulario + tabla, la tabla absorbe el alto restante y scrollea adentro */
+  .app-shell:not(.is-resumen) .main-content > .panel {
+    flex-shrink: 0;
+  }
+
+  .app-shell:not(.is-resumen) .main-content > .panel:last-of-type {
+    flex: 1;
+    min-height: 180px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    margin-bottom: 0;
+  }
+
+  .app-shell:not(.is-resumen) .main-content > .panel:last-of-type > .panel-header {
+    flex-shrink: 0;
+  }
+
+  .app-shell:not(.is-resumen) .main-content > .panel:last-of-type > .table-wrap {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: auto;
+  }
+
+  .app-shell:not(.is-resumen) .main-content > .panel:last-of-type > .table-wrap thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+
+  /* Ajustes puede necesitar scroll suave en pantallas pequeñas */
+  .app-shell:not(.is-resumen) .main-content > .settings-grid {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    align-content: start;
+  }
+}
+
+/* Animación de cargando/procesando en botones */
+@keyframes fcSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.fc-spin {
+  animation: fcSpin 0.7s linear infinite;
+}
+
+.btn[disabled] {
+  opacity: 0.72;
+  cursor: wait;
+}

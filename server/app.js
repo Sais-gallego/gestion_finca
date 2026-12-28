@@ -143,20 +143,21 @@ function createExpressApp(db, { distDir, appMeta } = {}) {
   });
 
   function getSyncSettings() {
+    const enabledRow = db.get("SELECT valor FROM configuracion WHERE clave = 'sync_enabled'");
+    const enabled = enabledRow ? enabledRow.valor !== '0' : true;
     const codeRow = db.get("SELECT valor FROM configuracion WHERE clave = 'sync_code'");
     let syncCode = codeRow?.valor || '';
-    if (!syncCode) {
+    if (!syncCode && enabled) {
       syncCode = generateSyncCode();
       db.run(
         "INSERT INTO configuracion (clave, valor) VALUES ('sync_code', ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
         syncCode
       );
     }
-    const enabledRow = db.get("SELECT valor FROM configuracion WHERE clave = 'sync_enabled'");
     const lastRow = db.get("SELECT valor FROM configuracion WHERE clave = 'sync_last_at'");
     return {
       syncCode,
-      enabled: enabledRow ? enabledRow.valor !== '0' : true,
+      enabled,
       lastSyncAt: lastRow?.valor || null,
       supabaseUrl: SUPABASE_URL,
       supabaseKey: DEFAULT_SUPABASE_KEY,
@@ -188,11 +189,24 @@ function createExpressApp(db, { distDir, appMeta } = {}) {
       req.body?.syncCode !== undefined
         ? normalizeSyncCode(req.body.syncCode)
         : current.syncCode;
+    const nextEnabled =
+      req.body?.enabled !== undefined ? Boolean(req.body.enabled) : current.enabled;
+    if (nextCode === '' && nextEnabled === false) {
+      db.run("DELETE FROM configuracion WHERE clave IN ('sync_code', 'sync_last_at')");
+      db.run(
+        "INSERT INTO configuracion (clave, valor) VALUES ('sync_enabled', '0') ON CONFLICT(clave) DO UPDATE SET valor = '0'"
+      );
+      return res.json({
+        syncCode: '',
+        enabled: false,
+        lastSyncAt: null,
+        supabaseUrl: SUPABASE_URL,
+        supabaseKey: DEFAULT_SUPABASE_KEY,
+      });
+    }
     if (nextCode.length < 4 || nextCode.length > 40) {
       throw new ValidationError('El código de finca debe tener entre 4 y 40 caracteres.');
     }
-    const nextEnabled =
-      req.body?.enabled !== undefined ? Boolean(req.body.enabled) : current.enabled;
     db.run(
       "INSERT INTO configuracion (clave, valor) VALUES ('sync_code', ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
       nextCode

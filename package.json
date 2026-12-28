@@ -33,6 +33,7 @@
       "server/**/*",
       "config/update.enc",
       "build/icon.png",
+      "build/icon.ico",
       "package.json",
       "!src/**/*",
       "!data/**/*",
@@ -41,6 +42,7 @@
       "!index.html"
     ],
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         {
           "target": "nsis",
@@ -69,6 +71,8 @@
       ],
       "installerSidebar": "build/installerSidebar.bmp",
       "installerHeader": "build/installerHeader.bmp",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
       "include": "build/installer.nsh",
       "shortcutName": "Finca Cafetera",
       "uninstallDisplayName": "Finca Cafetera"
