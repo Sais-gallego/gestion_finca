@@ -1090,13 +1090,18 @@ export default function App() {
 
   async function handleSubmitRecoleccion(e) {
     e.preventDefault();
+    const payload = {
+      ...nuevaRec,
+      kilos: Number(String(nuevaRec.kilos).replace(',', '.')),
+      tarifa_kg: Number(String(nuevaRec.tarifa_kg).replace(',', '.')),
+    };
     try {
       if (editRecId) {
-        await api.updateRecoleccion(editRecId, nuevaRec);
+        await api.updateRecoleccion(editRecId, payload);
         setEditRecId(null);
         showNotice('success', 'Recolección actualizada.');
       } else {
-        await api.createRecoleccion(nuevaRec);
+        await api.createRecoleccion(payload);
         showNotice('success', 'Recolección registrada correctamente.');
       }
       setNuevaRec((prev) => ({ ...prev, kilos: '', notas: '', pagado: false }));
@@ -2271,7 +2276,10 @@ export default function App() {
                         <input
                           type="number"
                           min="1"
+                          step="any"
+                          inputMode="decimal"
                           required
+                          placeholder="Ej. 900"
                           value={nuevaRec.tarifa_kg}
                           onChange={(e) => setNuevaRec({ ...nuevaRec, tarifa_kg: e.target.value })}
                         />
