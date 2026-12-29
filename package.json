@@ -21,11 +21,11 @@
     "appId": "com.fincacafetera.gestion",
     "productName": "Finca Cafetera",
     "asar": true,
-    "extraResources": [
-      {
-        "from": "server/mobile/Finca-Cafetera.apk",
-        "to": "Finca-Cafetera.apk"
-      }
+    "compression": "maximum",
+    "electronLanguages": [
+      "es",
+      "es-419",
+      "en-US"
     ],
     "files": [
       "dist/**/*",
