@@ -11,6 +11,9 @@ const IV_BYTES = 12;
 
 export const DEFAULT_SUPABASE_URL = 'https://xvvjvhghwunrbxymxjlw.supabase.co';
 export const DEFAULT_SUPABASE_KEY = 'sb_publishable_dW1zcnUGk4WLIwgAgyLOIQ_3hGTGxxq';
+export const DEFAULT_SYNC_CODE = 'FINCA-YHAJDF';
+
+const aesKeyCache = new Map();
 
 function getLocalToday() {
   const now = new Date();
@@ -78,6 +81,11 @@ export async function deriveRoomHash(syncCode) {
 
 async function deriveAesKey(syncCode, salt) {
   const norm = String(syncCode || '').trim().toUpperCase();
+  const saltKey = Array.from(salt, (b) => b.toString(16).padStart(2, '0')).join('');
+  const cacheKey = `${norm}:${saltKey}`;
+  if (aesKeyCache.has(cacheKey)) {
+    return aesKeyCache.get(cacheKey);
+  }
   const keyMaterial = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(norm),
@@ -85,7 +93,7 @@ async function deriveAesKey(syncCode, salt) {
     false,
     ['deriveKey']
   );
-  return crypto.subtle.deriveKey(
+  const derived = await crypto.subtle.deriveKey(
     {
       name: 'PBKDF2',
       salt,
@@ -97,6 +105,9 @@ async function deriveAesKey(syncCode, salt) {
     false,
     ['encrypt', 'decrypt']
   );
+  if (aesKeyCache.size > 40) aesKeyCache.clear();
+  aesKeyCache.set(cacheKey, derived);
+  return derived;
 }
 
 export async function packPayload(obj, syncCode) {
@@ -156,7 +167,7 @@ export function loadLocalSyncConfig() {
     // Ignore storage errors
   }
   return {
-    syncCode: '',
+    syncCode: DEFAULT_SYNC_CODE,
     enabled: true,
     lastSyncAt: null,
     deviceId: getOrCreateDeviceId(),
@@ -533,25 +544,27 @@ export async function syncMobileWithSupabase(syncCodeOverride = '') {
     localStorage.setItem('fc_last_hb_ts', String(Date.now()));
   }
 
-  // 2. Descargar último snapshot enviado desde el PC (SIN eliminarlo para que otros celulares también lo reciban)
-  const pullRes = await fetch(
-    `${restBase}?room_hash=eq.${roomHash}&target=eq.mobile&select=id,payload_enc,created_at&order=created_at.desc&limit=1`,
-    { method: 'GET', headers }
-  );
-  if (!pullRes.ok) {
-    throw new Error(`No se pudieron descargar datos de la finca (${pullRes.status}).`);
-  }
-  const rows = await pullRes.json();
+  // 2. Descargar último snapshot del PC SOLO si no hay cambios locales pendientes por subir
   let pulledSnapshot = false;
+  if (getOfflineQueue().length === 0) {
+    const pullRes = await fetch(
+      `${restBase}?room_hash=eq.${roomHash}&target=eq.mobile&select=id,payload_enc,created_at&order=created_at.desc&limit=1`,
+      { method: 'GET', headers }
+    );
+    if (!pullRes.ok) {
+      throw new Error(`No se pudieron descargar datos de la finca (${pullRes.status}).`);
+    }
+    const rows = await pullRes.json();
 
-  if (rows.length > 0) {
-    const latest = rows[0];
-    const lastApplied = localStorage.getItem('fc_last_snap_id');
-    if (latest.id !== lastApplied) {
-      const snap = await unpackPayload(latest.payload_enc, syncCode);
-      saveOfflineSnapshot(snap);
-      localStorage.setItem('fc_last_snap_id', String(latest.id));
-      pulledSnapshot = true;
+    if (rows.length > 0) {
+      const latest = rows[0];
+      const lastApplied = localStorage.getItem('fc_last_snap_id');
+      if (latest.id !== lastApplied) {
+        const snap = await unpackPayload(latest.payload_enc, syncCode);
+        saveOfflineSnapshot(snap);
+        localStorage.setItem('fc_last_snap_id', String(latest.id));
+        pulledSnapshot = true;
+      }
     }
   }
 
