@@ -234,7 +234,7 @@ function addOfflineLoteName(snap, rawName) {
   }
 }
 
-function applyOpToLocalSnapshot(op) {
+export function applyOpToLocalSnapshot(op) {
   const snap = loadOfflineSnapshot();
   const { entity, action, payload, id } = op;
 
@@ -562,6 +562,144 @@ export async function syncMobileWithSupabase(syncCodeOverride = '') {
     ok: true,
     pushedCount,
     pulledSnapshot,
+    lastSyncAt,
+  };
+}
+
+
+// ============================================================================
+// MODO PC NATIVO PARA TAURI (actúa como servidor principal sin Node.js)
+// Recibe cambios de todos los celulares (target=pc) y publica el snapshot (target=mobile)
+// ============================================================================
+const DEVICES_KEY = 'fc_connected_devices_v1';
+
+export function getLocalConnectedDevices() {
+  try {
+    const raw = localStorage.getItem(DEVICES_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list)
+      ? list.sort((a, b) => String(b.lastSeen || '').localeCompare(String(a.lastSeen || '')))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function recordLocalConnectedDevice(info) {
+  const deviceId = String(info?.deviceId || '').trim().slice(0, 80);
+  if (!deviceId) return;
+  const deviceName = String(info?.deviceName || 'Celular').trim().slice(0, 60) || 'Celular';
+  const lastSeen = info?.lastSeen || new Date().toISOString();
+  const next = getLocalConnectedDevices().filter((d) => d.deviceId !== deviceId);
+  next.unshift({ deviceId, deviceName, lastSeen });
+  localStorage.setItem(DEVICES_KEY, JSON.stringify(next.slice(0, 30)));
+}
+
+export function removeLocalConnectedDevice(deviceId) {
+  const id = String(deviceId || '').trim();
+  const next = getLocalConnectedDevices().filter((d) => d.deviceId !== id);
+  localStorage.setItem(DEVICES_KEY, JSON.stringify(next));
+  return next;
+}
+
+export async function syncPcLocalWithSupabase(syncCodeOverride = '') {
+  const cfg = loadLocalSyncConfig();
+  const syncCode = String(syncCodeOverride || cfg.syncCode || '').trim().toUpperCase();
+  if (!syncCode || syncCode.length < 4) {
+    throw new Error('Ingresa el código de tu finca en Ajustes.');
+  }
+  const supabaseUrl = cfg.supabaseUrl || DEFAULT_SUPABASE_URL;
+  const supabaseKey = cfg.supabaseKey || DEFAULT_SUPABASE_KEY;
+
+  const roomHash = await deriveRoomHash(syncCode);
+  const restBase = `${supabaseUrl.replace(/\/+$/, '')}/rest/v1/finca_sync_relay`;
+  const headers = {
+    apikey: supabaseKey,
+    Authorization: `Bearer ${supabaseKey}`,
+    'x-finca-room': roomHash,
+    'Content-Type': 'application/json',
+  };
+
+  // 1. Descargar todos los cambios pendientes enviados desde los celulares (target=pc)
+  const pullRes = await fetch(
+    `${restBase}?room_hash=eq.${roomHash}&target=eq.pc&select=id,payload_enc,created_at&order=created_at.asc`,
+    { method: 'GET', headers }
+  );
+  if (!pullRes.ok) {
+    throw new Error(`No se pudo consultar la nube (${pullRes.status}).`);
+  }
+  const incoming = await pullRes.json();
+  let pulledCount = 0;
+
+  for (const row of incoming) {
+    try {
+      const decoded = await unpackPayload(row.payload_enc, syncCode);
+      if (decoded?.deviceId) {
+        recordLocalConnectedDevice({
+          deviceId: decoded.deviceId,
+          deviceName: decoded.deviceName || 'Celular',
+          lastSeen: new Date().toISOString(),
+        });
+      }
+      const ops = Array.isArray(decoded?.ops) ? decoded.ops : [];
+      for (const op of ops) {
+        applyOpToLocalSnapshot(op);
+        pulledCount += 1;
+      }
+      // Eliminar únicamente después de aplicar correctamente en el PC
+      await fetch(`${restBase}?id=eq.${encodeURIComponent(row.id)}`, {
+        method: 'DELETE',
+        headers,
+      });
+    } catch {
+      // Si un mensaje no corresponde al código o está corrupto, omitir sin bloquear los demás
+    }
+  }
+
+  // 2. Publicar snapshot actualizado del PC para todos los celulares (solo si hubo cambios o cada 20s)
+  const snap = loadOfflineSnapshot();
+  const snapSig = JSON.stringify(snap);
+  const lastSig = localStorage.getItem('fc_last_pc_snap_sig') || '';
+  const lastPushTs = Number(localStorage.getItem('fc_last_pc_push_ts') || 0);
+  const shouldPush = pulledCount > 0 || snapSig !== lastSig || Date.now() - lastPushTs > 20000;
+
+  if (shouldPush) {
+    const packed = await packPayload(
+      {
+        v: 1,
+        updatedAt: new Date().toISOString(),
+        ...snap,
+      },
+      syncCode
+    );
+    await fetch(`${restBase}?room_hash=eq.${roomHash}&sender=eq.pc&target=eq.mobile`, {
+      method: 'DELETE',
+      headers,
+    });
+    const pushRes = await fetch(restBase, {
+      method: 'POST',
+      headers: { ...headers, Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        room_hash: roomHash,
+        sender: 'pc',
+        target: 'mobile',
+        payload_enc: packed,
+      }),
+    });
+    if (!pushRes.ok) {
+      throw new Error(`No se pudieron subir los datos (${pushRes.status}).`);
+    }
+    localStorage.setItem('fc_last_pc_snap_sig', snapSig);
+    localStorage.setItem('fc_last_pc_push_ts', String(Date.now()));
+  }
+
+  const lastSyncAt = new Date().toISOString();
+  saveLocalSyncConfig({ syncCode, lastSyncAt, supabaseUrl, supabaseKey });
+
+  return {
+    ok: true,
+    pulledCount,
+    pushed: shouldPush,
     lastSyncAt,
   };
 }

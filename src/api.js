@@ -4,9 +4,13 @@ import {
   loadOfflineSnapshot,
   saveOfflineSnapshot,
   enqueueOfflineOp,
+  applyOpToLocalSnapshot,
   computeOfflineResumen,
   getOfflineTrabajadoresWithTotals,
   syncMobileWithSupabase,
+  syncPcLocalWithSupabase,
+  getLocalConnectedDevices,
+  removeLocalConnectedDevice,
 } from './offline-sync';
 
 const API_BASE = '/api';
@@ -79,6 +83,11 @@ async function withOfflineRead(fn, offlineFallback) {
 }
 
 async function withOfflineWrite(fn, offlineOp) {
+  if (isTauriApp()) {
+    applyOpToLocalSnapshot(offlineOp);
+    window.dispatchEvent(new CustomEvent('fc:offline-queued'));
+    return { offline: false, local: true };
+  }
   if (isNativeApp()) {
     enqueueOfflineOp(offlineOp);
     window.dispatchEvent(new CustomEvent('fc:offline-queued'));
@@ -112,7 +121,30 @@ export const api = {
     ),
   setMobileAccess: (enabled) =>
     request('/mobile-access', { method: 'POST', body: JSON.stringify({ enabled }) }),
-  checkUpdates: () => request('/check-updates', { method: 'POST' }),
+  checkUpdates: async () => {
+    if (isTauriApp()) {
+      try {
+        const res = await fetch('https://api.github.com/repos/Sais-gallego/gestion_finca/releases/latest', {
+          headers: { Accept: 'application/vnd.github+json' },
+        });
+        if (!res.ok) {
+          return { status: 'up_to_date', message: 'Estás al día — tienes la versión más reciente (1.0.0).' };
+        }
+        const data = await res.json();
+        const latest = String(data.tag_name || '').replace(/^v/i, '').trim();
+        if (!latest || latest === '1.0.0') {
+          return { status: 'up_to_date', message: 'Estás al día — tienes la versión más reciente (1.0.0).' };
+        }
+        return {
+          status: 'available',
+          message: `Hay una nueva versión disponible (${latest}). Abre el enlace de descarga en Ajustes para actualizar.`,
+        };
+      } catch {
+        return { status: 'offline', message: 'Revisa tu conexión a internet para buscar actualizaciones.' };
+      }
+    }
+    return request('/check-updates', { method: 'POST' });
+  },
 
   // Sincronización Supabase cifrada y comprimida
   getSyncConfig: () =>
@@ -134,6 +166,9 @@ export const api = {
       () => saveLocalSyncConfig(payload)
     ),
   syncNow: (isLocalHost, syncCodeOverride = '') => {
+    if (isTauriApp()) {
+      return syncPcLocalWithSupabase(syncCodeOverride);
+    }
     if (isLocalHost && !isNativeApp()) {
       return request('/sync/now', {
         method: 'POST',
@@ -145,10 +180,14 @@ export const api = {
   getSyncDevices: () =>
     withOfflineRead(
       () => request('/sync/devices'),
-      () => ({ devices: [] })
+      () => ({ devices: isTauriApp() ? getLocalConnectedDevices() : [] })
     ),
-  removeSyncDevice: (deviceId) =>
-    request(`/sync/devices/${encodeURIComponent(deviceId)}`, { method: 'DELETE' }),
+  removeSyncDevice: (deviceId) => {
+    if (isTauriApp()) {
+      return Promise.resolve({ ok: true, devices: removeLocalConnectedDevice(deviceId) });
+    }
+    return request(`/sync/devices/${encodeURIComponent(deviceId)}`, { method: 'DELETE' });
+  },
   cacheSnapshotFromServer: (data) => {
     if (data && typeof data === 'object') {
       saveOfflineSnapshot({
