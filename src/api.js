@@ -17,10 +17,22 @@ export function setCsrfToken(token) {
   csrfToken = token || null;
 }
 
+function isTauriApp() {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__)
+  );
+}
+
 function isNativeApp() {
   return (
     typeof window !== 'undefined' &&
-    Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform())
+    (isTauriApp() ||
+      Boolean(
+        window.Capacitor &&
+          typeof window.Capacitor.isNativePlatform === 'function' &&
+          window.Capacitor.isNativePlatform()
+      ))
   );
 }
 
@@ -91,8 +103,8 @@ export const api = {
       () => request('/app-info'),
       () => ({
         version: '1.0.0',
-        isDesktop: false,
-        isLocalHost: false,
+        isDesktop: isTauriApp(),
+        isLocalHost: isTauriApp(),
         mobileAccessEnabled: true,
         lanUrls: [],
         offlineMode: true,
@@ -122,7 +134,7 @@ export const api = {
       () => saveLocalSyncConfig(payload)
     ),
   syncNow: (isLocalHost, syncCodeOverride = '') => {
-    if (isLocalHost) {
+    if (isLocalHost && !isNativeApp()) {
       return request('/sync/now', {
         method: 'POST',
         body: JSON.stringify({ syncCode: syncCodeOverride }),
