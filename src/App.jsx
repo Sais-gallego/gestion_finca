@@ -1694,11 +1694,11 @@ export default function App() {
             <button
               type="button"
               className={`status-pill desktop-only ${syncing ? 'syncing' : !isOnline ? 'offline' : ''}`}
-              title="Estado de conexión y sincronización automática"
-              onClick={() => setActiveTab('ajustes')}
+              title="Toca para actualizar los datos ahora"
+              onClick={() => handleSyncNow(false)}
             >
               {syncing ? (
-                <RefreshCw size={14} />
+                <RefreshCw size={14} className="fc-spin" />
               ) : isOnline ? (
                 <Cloud size={14} />
               ) : (
@@ -1706,13 +1706,25 @@ export default function App() {
               )}
               <span>
                 {syncing
-                  ? 'Sincronizando...'
+                  ? 'Actualizando...'
                   : !isOnline
                   ? `Sin internet${pendingQueueCount > 0 ? ` (${pendingQueueCount})` : ''}`
                   : pendingQueueCount > 0
-                  ? `${pendingQueueCount} pendiente(s)`
-                  : 'Conectado'}
+                  ? `${pendingQueueCount} por subir`
+                  : 'Con internet'}
               </span>
+            </button>
+
+            <button
+              type="button"
+              className="avatar-btn desktop-only"
+              title="Recargar datos y pantalla"
+              onClick={() => {
+                handleSyncNow(false);
+                loadAll(desde, hasta, { silent: true });
+              }}
+            >
+              <RefreshCw size={16} className={syncing ? 'fc-spin' : ''} />
             </button>
 
             <button

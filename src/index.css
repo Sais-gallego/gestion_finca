@@ -2532,9 +2532,24 @@ tbody tr:hover {
    ESCRITORIO SIN SCROLL GLOBAL — SOLO LAS TABLAS HACEN SCROLL
    ========================================================================== */
 @media (min-width: 769px) {
+  html,
+  body,
+  #root {
+    height: 100vh;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
   .app-shell {
     height: 100vh;
     overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  .app-shell .table-wrap,
+  .app-shell .settings-grid,
+  .app-shell .autocomplete-list {
+    overscroll-behavior: contain;
   }
 
   .app-shell .main-content {
