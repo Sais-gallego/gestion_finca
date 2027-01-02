@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { hydrateNativeVault } from './offline-sync';
 import './index.css';
 
 class AppErrorBoundary extends React.Component {
@@ -58,13 +59,39 @@ class AppErrorBoundary extends React.Component {
   }
 }
 
-ReactDOM.createRoot(document.getElementById('root')).render(
-  <React.StrictMode>
-    <AppErrorBoundary>
-      <App />
-    </AppErrorBoundary>
-  </React.StrictMode>
-);
+const root = ReactDOM.createRoot(document.getElementById('root'));
+
+function renderApp() {
+  root.render(
+    <React.StrictMode>
+      <AppErrorBoundary>
+        <App />
+      </AppErrorBoundary>
+    </React.StrictMode>
+  );
+}
+
+// En Tauri (Windows), cargar primero la bóveda cifrada DPAPI para que los datos
+// nunca queden en texto plano en localStorage (inlegibles en VS Code o fuera de este PC).
+hydrateNativeVault()
+  .catch(() => {})
+  .finally(renderApp);
+
+// Cargar tipografías de Google de forma asíncrona (sin bloquear nunca el arranque ni causar pantalla en blanco sin internet)
+function loadFontsAsync() {
+  if (typeof document === 'undefined' || !navigator.onLine) return;
+  if (document.getElementById('fc-google-fonts')) return;
+  const link = document.createElement('link');
+  link.id = 'fc-google-fonts';
+  link.rel = 'stylesheet';
+  link.href =
+    'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap';
+  document.head.appendChild(link);
+}
+loadFontsAsync();
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', loadFontsAsync);
+}
 
 // Solicitar almacenamiento persistente en Android/iPhone para que el celular guarde los datos sin borrarlos
 if (navigator.storage && typeof navigator.storage.persist === 'function') {

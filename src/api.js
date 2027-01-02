@@ -4,11 +4,15 @@ import {
   loadOfflineSnapshot,
   saveOfflineSnapshot,
   enqueueOfflineOp,
+  prepareOfflineOp,
   applyOpToLocalSnapshot,
   computeOfflineResumen,
   getOfflineTrabajadoresWithTotals,
+  getOfflineAbonadosWithStatus,
+  getOfflineAbonosPagosWithStatus,
   syncMobileWithSupabase,
   syncPcLocalWithSupabase,
+  verifyRoomAccess,
   getLocalConnectedDevices,
   removeLocalConnectedDevice,
 } from './offline-sync';
@@ -21,14 +25,16 @@ export function setCsrfToken(token) {
   csrfToken = token || null;
 }
 
-function isTauriApp() {
+export function isTauriApp() {
   return (
     typeof window !== 'undefined' &&
-    Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__)
+    (Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__) ||
+      /^tauri\.localhost$/i.test(window.location?.hostname || '') ||
+      window.location?.protocol === 'tauri:')
   );
 }
 
-function isNativeApp() {
+export function isNativeApp() {
   return (
     typeof window !== 'undefined' &&
     (isTauriApp() ||
@@ -84,9 +90,10 @@ async function withOfflineRead(fn, offlineFallback) {
 
 async function withOfflineWrite(fn, offlineOp) {
   if (isTauriApp()) {
-    applyOpToLocalSnapshot(offlineOp);
+    const prepared = prepareOfflineOp(offlineOp);
+    applyOpToLocalSnapshot(prepared, { isLocalInteractive: true });
     window.dispatchEvent(new CustomEvent('fc:offline-queued'));
-    return { offline: false, local: true };
+    return { offline: false, local: true, id: prepared.payload?.id ?? prepared.id };
   }
   if (isNativeApp()) {
     enqueueOfflineOp(offlineOp);
@@ -94,8 +101,7 @@ async function withOfflineWrite(fn, offlineOp) {
     return { offline: true, queued: true };
   }
   try {
-    const res = await fn();
-    return res;
+    return await fn();
   } catch (err) {
     if (isNetworkFailure(err)) {
       enqueueOfflineOp(offlineOp);
@@ -119,10 +125,14 @@ export const api = {
         offlineMode: true,
       })
     ),
-  setMobileAccess: (enabled) =>
-    request('/mobile-access', { method: 'POST', body: JSON.stringify({ enabled }) }),
+  setMobileAccess: (enabled) => {
+    if (isNativeApp()) {
+      return Promise.resolve({ ok: true, mobileAccessEnabled: Boolean(enabled) });
+    }
+    return request('/mobile-access', { method: 'POST', body: JSON.stringify({ enabled }) });
+  },
   checkUpdates: async () => {
-    if (isTauriApp()) {
+    if (isNativeApp()) {
       try {
         const res = await fetch('https://api.github.com/repos/Sais-gallego/gestion_finca/releases/latest', {
           headers: { Accept: 'application/vnd.github+json' },
@@ -165,6 +175,7 @@ export const api = {
       },
       () => saveLocalSyncConfig(payload)
     ),
+  verifySyncCode: (syncCode) => verifyRoomAccess(syncCode),
   syncNow: (isLocalHost, syncCodeOverride = '') => {
     if (isTauriApp()) {
       return syncPcLocalWithSupabase(syncCodeOverride);
@@ -183,7 +194,7 @@ export const api = {
       () => ({ devices: isTauriApp() ? getLocalConnectedDevices() : [] })
     ),
   removeSyncDevice: (deviceId) => {
-    if (isTauriApp()) {
+    if (isNativeApp()) {
       return Promise.resolve({ ok: true, devices: removeLocalConnectedDevice(deviceId) });
     }
     return request(`/sync/devices/${encodeURIComponent(deviceId)}`, { method: 'DELETE' });
@@ -197,31 +208,40 @@ export const api = {
     }
   },
 
-  // Autenticación opcional
+  // Autenticación desactivada por solicitud del usuario (acceso directo)
   getAuthStatus: () =>
     withOfflineRead(
       () => request('/auth/status'),
       () => ({
         lockEnabled: false,
-        isLocalHost: false,
+        isLocalHost: isTauriApp(),
         authenticated: true,
         csrfToken: null,
         offlineMode: true,
       })
     ),
-  login: (password) =>
-    request('/auth/login', { method: 'POST', body: JSON.stringify({ password }) }),
-  setPin: (password, currentPassword = '') =>
-    request('/auth/set-pin', {
+  login: (password) => {
+    if (isNativeApp()) return Promise.resolve({ ok: true, authenticated: true });
+    return request('/auth/login', { method: 'POST', body: JSON.stringify({ password }) });
+  },
+  setPin: (password, currentPassword = '') => {
+    if (isNativeApp()) return Promise.resolve({ ok: true, lockEnabled: false });
+    return request('/auth/set-pin', {
       method: 'POST',
       body: JSON.stringify({ password, currentPassword }),
-    }),
-  disablePin: (currentPassword) =>
-    request('/auth/set-pin', {
+    });
+  },
+  disablePin: (currentPassword) => {
+    if (isNativeApp()) return Promise.resolve({ ok: true, lockEnabled: false });
+    return request('/auth/set-pin', {
       method: 'POST',
       body: JSON.stringify({ disable: true, currentPassword }),
-    }),
-  logout: () => request('/auth/logout', { method: 'POST' }),
+    });
+  },
+  logout: () => {
+    if (isNativeApp()) return Promise.resolve({ ok: true });
+    return request('/auth/logout', { method: 'POST' });
+  },
 
   getResumen: (desde = '', hasta = '') => {
     const q = new URLSearchParams();
@@ -360,7 +380,7 @@ export const api = {
         saveOfflineSnapshot({ ...loadOfflineSnapshot(), abonados: rows });
         return rows;
       },
-      () => loadOfflineSnapshot().abonados || []
+      () => getOfflineAbonadosWithStatus()
     ),
   createAbonado: (payload) =>
     withOfflineWrite(
@@ -385,7 +405,7 @@ export const api = {
         saveOfflineSnapshot({ ...loadOfflineSnapshot(), abonos_pagos: rows });
         return rows;
       },
-      () => loadOfflineSnapshot().abonos_pagos || []
+      () => getOfflineAbonosPagosWithStatus()
     ),
   createAbonoPago: (payload) =>
     withOfflineWrite(
@@ -393,7 +413,10 @@ export const api = {
       { entity: 'abonos_pagos', action: 'create', payload }
     ),
   abonarCuotaPago: (id, payload) =>
-    request(`/abonos-pagos/${id}/abonar`, { method: 'POST', body: JSON.stringify(payload) }),
+    withOfflineWrite(
+      () => request(`/abonos-pagos/${id}/abonar`, { method: 'POST', body: JSON.stringify(payload) }),
+      { entity: 'abonos_pagos', action: 'cuota', id, payload }
+    ),
   updateAbonoPago: (id, payload) =>
     withOfflineWrite(
       () => request(`/abonos-pagos/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),

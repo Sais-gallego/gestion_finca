@@ -146,16 +146,9 @@ function createExpressApp(db, { distDir, appMeta } = {}) {
 
   function getSyncSettings() {
     const enabledRow = db.get("SELECT valor FROM configuracion WHERE clave = 'sync_enabled'");
-    const enabled = enabledRow ? enabledRow.valor !== '0' : true;
     const codeRow = db.get("SELECT valor FROM configuracion WHERE clave = 'sync_code'");
-    let syncCode = codeRow?.valor || '';
-    if (!syncCode && enabled) {
-      syncCode = generateSyncCode();
-      db.run(
-        "INSERT INTO configuracion (clave, valor) VALUES ('sync_code', ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
-        syncCode
-      );
-    }
+    const syncCode = codeRow?.valor || '';
+    const enabled = enabledRow ? enabledRow.valor !== '0' : Boolean(syncCode);
     const lastRow = db.get("SELECT valor FROM configuracion WHERE clave = 'sync_last_at'");
     return {
       syncCode,

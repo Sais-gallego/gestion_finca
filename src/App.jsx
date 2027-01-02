@@ -42,8 +42,19 @@ import {
   MapPin,
   X,
 } from 'lucide-react';
-import { api, setCsrfToken } from './api';
-import { getOfflineQueue, loadLocalSyncConfig, saveLocalSyncConfig } from './offline-sync';
+import { api, setCsrfToken, isTauriApp, isNativeApp } from './api';
+import {
+  getOfflineQueue,
+  loadLocalSyncConfig,
+  saveLocalSyncConfig,
+  loadOfflineSnapshot,
+  computeOfflineResumen,
+  getOfflineTrabajadoresWithTotals,
+  getOfflineAbonadosWithStatus,
+  getOfflineAbonosPagosWithStatus,
+  getLocalConnectedDevices,
+  resetHeartbeatCache,
+} from './offline-sync';
 import logoFinca from './assets/recursos/logo_finca.png';
 
 function getLocalToday() {
@@ -551,18 +562,20 @@ function ApkQrCode({ url, size = 196 }) {
 }
 
 export default function App() {
+  const nativeInit = isNativeApp();
+  const tauriInit = isTauriApp();
   const [activeTab, setActiveTab] = useState('resumen');
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !nativeInit);
   const [feedback, setFeedback] = useState({ type: '', text: '' });
-  const [appInfo, setAppInfo] = useState({
+  const [appInfo, setAppInfo] = useState(() => ({
     version: '1.0.0',
-    isDesktop: false,
-    isLocalHost: true,
+    isDesktop: tauriInit,
+    isLocalHost: tauriInit,
     mobileAccessEnabled: true,
     lanUrls: [],
-  });
+  }));
 
   const [authState, setAuthState] = useState({ lockEnabled: false, authenticated: true });
   const [accessBlockedMsg, setAccessBlockedMsg] = useState('');
@@ -577,30 +590,38 @@ export default function App() {
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
   const [confirmDialog, setConfirmDialog] = useState(null);
   const [cuotaModal, setCuotaModal] = useState(null);
-  const [syncCfg, setSyncCfg] = useState({ syncCode: '', enabled: true, lastSyncAt: null });
-  const [syncCodeInput, setSyncCodeInput] = useState('');
+  const [syncCfg, setSyncCfg] = useState(() => {
+    const c = loadLocalSyncConfig();
+    return { syncCode: c.syncCode || '', enabled: c.enabled !== false, lastSyncAt: c.lastSyncAt || null };
+  });
+  const [syncCodeInput, setSyncCodeInput] = useState(() => loadLocalSyncConfig().syncCode || '');
   const [editingSyncCode, setEditingSyncCode] = useState(false);
-  const [connectedDevices, setConnectedDevices] = useState([]);
+  const [connectedDevices, setConnectedDevices] = useState(() => (tauriInit ? getLocalConnectedDevices() : []));
   const [deviceNameInput, setDeviceNameInput] = useState(() => loadLocalSyncConfig().deviceName || 'Celular');
   const [payingRecId, setPayingRecId] = useState(null);
   const [syncing, setSyncing] = useState(false);
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
-  const [pendingQueueCount, setPendingQueueCount] = useState(0);
+  const [pendingQueueCount, setPendingQueueCount] = useState(() => getOfflineQueue().length);
   const loadSeqRef = useRef(0);
-  const resumenRef = useRef(null);
+  const resumenRef = useRef(nativeInit ? computeOfflineResumen('', '') : null);
   const syncingRef = useRef(false);
   const autoSyncTimerRef = useRef(null);
-  const syncCodeRef = useRef('');
-  const isLocalHostRef = useRef(false);
+  const syncCodeRef = useRef(
+    (() => {
+      const c = loadLocalSyncConfig();
+      return c.enabled !== false ? String(c.syncCode || '').trim().toUpperCase() : '';
+    })()
+  );
+  const isLocalHostRef = useRef(tauriInit);
 
-  const [resumen, setResumen] = useState(null);
-  const [lotes, setLotes] = useState([]);
-  const [trabajadores, setTrabajadores] = useState([]);
-  const [recolecciones, setRecolecciones] = useState([]);
-  const [ventas, setVentas] = useState([]);
-  const [movimientos, setMovimientos] = useState([]);
-  const [abonados, setAbonados] = useState([]);
-  const [abonosPagos, setAbonosPagos] = useState([]);
+  const [resumen, setResumen] = useState(() => (nativeInit ? computeOfflineResumen('', '') : null));
+  const [lotes, setLotes] = useState(() => (nativeInit ? loadOfflineSnapshot().lotes || [] : []));
+  const [trabajadores, setTrabajadores] = useState(() => (nativeInit ? getOfflineTrabajadoresWithTotals() : []));
+  const [recolecciones, setRecolecciones] = useState(() => (nativeInit ? loadOfflineSnapshot().recolecciones || [] : []));
+  const [ventas, setVentas] = useState(() => (nativeInit ? loadOfflineSnapshot().ventas_cafe || [] : []));
+  const [movimientos, setMovimientos] = useState(() => (nativeInit ? loadOfflineSnapshot().movimientos_dinero || [] : []));
+  const [abonados, setAbonados] = useState(() => (nativeInit ? getOfflineAbonadosWithStatus() : []));
+  const [abonosPagos, setAbonosPagos] = useState(() => (nativeInit ? getOfflineAbonosPagosWithStatus() : []));
 
   const [filtroTrabajador, setFiltroTrabajador] = useState('');
   const [busquedaTrabajador, setBusquedaTrabajador] = useState('');
@@ -703,8 +724,9 @@ export default function App() {
   }, [resumen]);
 
   useEffect(() => {
-    syncCodeRef.current = (syncCodeInput || syncCfg.syncCode || '').trim().toUpperCase();
-  }, [syncCodeInput, syncCfg.syncCode]);
+    syncCodeRef.current =
+      syncCfg.enabled !== false ? String(syncCfg.syncCode || '').trim().toUpperCase() : '';
+  }, [syncCfg.syncCode, syncCfg.enabled]);
 
   useEffect(() => {
     isLocalHostRef.current = Boolean(appInfo.isLocalHost);
@@ -779,41 +801,66 @@ export default function App() {
 
   async function initStartup() {
     setAccessBlockedMsg('');
-    setLoading(true);
+    if (!resumenRef.current) {
+      setLoading(true);
+    }
     try {
-      const [infoRes, status] = await Promise.allSettled([
+      const [infoRes, status, cfgRes] = await Promise.allSettled([
         api.getAppInfo(),
         api.getAuthStatus(),
+        api.getSyncConfig(),
       ]);
-      if (infoRes.status === 'fulfilled') {
+      if (infoRes.status === 'fulfilled' && infoRes.value) {
         setAppInfo((prev) => ({ ...prev, ...infoRes.value }));
       }
       if (status.status === 'rejected') {
         const err = status.reason;
         setAccessBlockedMsg(
           err?.message ||
-            'No se pudo conectar con el computador principal. Verifica que la app esté abierta en el mismo Wi-Fi.'
+            'No se pudo iniciar la aplicación. Intenta cerrarla y volverla a abrir.'
         );
         setLoading(false);
         return;
       }
       const s = status.value;
-      if (s.isLocalHost !== undefined) {
-        setAppInfo((prev) => ({ ...prev, isLocalHost: s.isLocalHost }));
-      }
+      const resolvedLocalHost = Boolean(
+        infoRes.status === 'fulfilled' && infoRes.value?.isLocalHost !== undefined
+          ? infoRes.value.isLocalHost
+          : s.isLocalHost
+      );
+      isLocalHostRef.current = resolvedLocalHost;
+      setAppInfo((prev) => ({ ...prev, isLocalHost: resolvedLocalHost }));
       setAuthState({ lockEnabled: s.lockEnabled, authenticated: s.authenticated });
       if (s.csrfToken) setCsrfToken(s.csrfToken);
-      if (s.authenticated) {
-        await loadAll();
-        api
-          .getSyncConfig()
-          .then((cfg) => {
-            if (cfg) {
-              setSyncCfg(cfg);
-              setSyncCodeInput(cfg.syncCode || '');
+
+      if (cfgRes.status === 'fulfilled' && cfgRes.value) {
+        const cfg = cfgRes.value;
+        let validCode = String(cfg.syncCode || '').trim().toUpperCase();
+        if (validCode.length >= 4 && typeof navigator !== 'undefined' && navigator.onLine) {
+          try {
+            await api.verifySyncCode(validCode);
+          } catch (verifyErr) {
+            if (/inválido|incorrecto/i.test(verifyErr?.message || '')) {
+              await api.saveSyncConfig({ syncCode: '', enabled: false }).catch(() => {});
+              validCode = '';
             }
-          })
-          .catch(() => {});
+          }
+        }
+        const normalizedCfg = {
+          ...cfg,
+          syncCode: validCode,
+          enabled: validCode ? cfg.enabled !== false : false,
+        };
+        syncCodeRef.current = normalizedCfg.enabled ? validCode : '';
+        setSyncCfg(normalizedCfg);
+        setSyncCodeInput(validCode);
+      }
+
+      if (s.authenticated) {
+        await loadAll(desde, hasta, { silent: true });
+        if (syncCodeRef.current.length >= 4 && typeof navigator !== 'undefined' && navigator.onLine) {
+          handleSyncNow(true, syncCodeRef.current);
+        }
       } else {
         setLoading(false);
       }
@@ -860,9 +907,15 @@ export default function App() {
     setPendingQueueCount(getOfflineQueue().length);
     initStartup();
 
-    // Sincronización automática en tiempo real cada 4 segundos cuando hay conexión y código
+    // Sincronización automática en tiempo real cada 4 segundos cuando hay conexión y código válido
     const rtTimer = setInterval(() => {
-      if (typeof navigator !== 'undefined' && navigator.onLine && syncCodeRef.current.length >= 4 && !syncingRef.current) {
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.onLine &&
+        !(typeof document !== 'undefined' && document.hidden) &&
+        syncCodeRef.current.length >= 4 &&
+        !syncingRef.current
+      ) {
         handleSyncNow(true);
       }
     }, 4000);
@@ -950,44 +1003,65 @@ export default function App() {
     }
   }
 
-  async function handleSaveSyncConfig(nextEnabled = syncCfg.enabled) {
+  async function handleSaveSyncConfig(nextEnabled = true) {
     try {
       const code = syncCodeInput.trim().toUpperCase();
       if (code.length < 4) {
-        showNotice('error', 'El código de finca debe tener al menos 4 caracteres.');
-        return;
+        showNotice('error', 'Ingresa el código único de acceso de la finca.');
+        return false;
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
+        setSyncing(true);
+        try {
+          await api.verifySyncCode(code);
+        } finally {
+          setSyncing(false);
+        }
       }
       const saved = await api.saveSyncConfig({ syncCode: code, enabled: nextEnabled });
-      setSyncCfg(saved);
-      setSyncCodeInput(saved.syncCode || code);
-      showNotice('success', 'Código guardado.');
+      const resolvedCode = String(saved.syncCode || code).trim().toUpperCase();
+      syncCodeRef.current = nextEnabled !== false ? resolvedCode : '';
+      setSyncCfg({ ...saved, syncCode: resolvedCode, enabled: nextEnabled !== false });
+      setSyncCodeInput(resolvedCode);
+      return true;
     } catch (err) {
       showNotice('error', err.message);
+      return false;
     }
   }
 
-  async function handleSyncNow(silent = false) {
+  async function handleSyncNow(silent = false, explicitCode = '') {
     if (syncingRef.current) return;
     if (!navigator.onLine) {
       if (!silent) showNotice('error', 'Sin internet. Tus cambios quedan guardados y se subirán solos al volver la señal.');
       return;
     }
-    const code = (syncCodeRef.current || syncCodeInput || syncCfg.syncCode || '').trim().toUpperCase();
+    const code = String(
+      explicitCode || syncCodeRef.current || (syncCfg.enabled !== false ? syncCfg.syncCode : '') || ''
+    )
+      .trim()
+      .toUpperCase();
     if (code.length < 4) {
-      if (!silent) showNotice('error', 'Ingresa el código de la finca en Ajustes.');
+      if (!silent) showNotice('error', 'Ingresa el código único de la finca en Ajustes.');
       return;
     }
     syncingRef.current = true;
     if (!silent) setSyncing(true);
     try {
       const res = await api.syncNow(isLocalHostRef.current || appInfo.isLocalHost, code);
-      setSyncCfg((prev) => ({ ...prev, syncCode: code, lastSyncAt: res.lastSyncAt || new Date().toISOString() }));
+      setSyncCfg((prev) => ({ ...prev, syncCode: code, enabled: true, lastSyncAt: res.lastSyncAt || new Date().toISOString() }));
       setPendingQueueCount(getOfflineQueue().length);
       if (!silent) {
-        showNotice('success', 'Todo actualizado.');
+        showNotice('success', 'Conectado y datos actualizados.');
       }
       loadAll(desde, hasta, { silent: true });
     } catch (err) {
+      if (/inválido|incorrecto/i.test(err?.message || '')) {
+        syncCodeRef.current = '';
+        await api.saveSyncConfig({ syncCode: '', enabled: false }).catch(() => {});
+        setSyncCfg({ syncCode: '', enabled: false, lastSyncAt: null });
+        setSyncCodeInput('');
+      }
       if (!silent) showNotice('error', err.message);
     } finally {
       syncingRef.current = false;
@@ -3135,7 +3209,7 @@ export default function App() {
                           const hoy = getLocalToday();
                           setEditAbonoLoteId(null);
                           setNuevoAbono({
-                            lote: 'Lote El Mirador',
+                            lote: '',
                             fecha_abono: hoy,
                             producto: 'NPK 17-6-18-2',
                             cantidad: '',
@@ -3468,10 +3542,12 @@ export default function App() {
                               style={{ border: '1px solid rgba(180, 67, 55, 0.25)', borderRadius: 12, padding: '0 16px' }}
                               onClick={async () => {
                                 try {
-                                  await api.saveSyncConfig({ syncCode: '', enabled: false });
+                                  if (autoSyncTimerRef.current) clearTimeout(autoSyncTimerRef.current);
+                                  syncCodeRef.current = '';
+                                  await api.saveSyncConfig({ syncCode: '', enabled: false, lastSyncAt: null });
                                   setSyncCfg({ syncCode: '', enabled: false, lastSyncAt: null });
                                   setSyncCodeInput('');
-                                  setEditingSyncCode(true);
+                                  setEditingSyncCode(false);
                                   showNotice('success', 'Conexión eliminada.');
                                 } catch (err) {
                                   showNotice('error', err.message);
@@ -3565,7 +3641,7 @@ export default function App() {
                                   onClick={() => {
                                     const name = (deviceNameInput || 'Celular').trim().slice(0, 60);
                                     saveLocalSyncConfig({ deviceName: name });
-                                    localStorage.removeItem('fc_last_hb_ts');
+                                    resetHeartbeatCache();
                                     scheduleAutoSync(200);
                                     showNotice('success', 'Nombre guardado.');
                                   }}
@@ -3579,13 +3655,15 @@ export default function App() {
                       ) : (
                         <>
                           <div className="field">
-                            <label htmlFor="sync-code-input">Código de verificación</label>
+                            <label htmlFor="sync-code-input">Código único de acceso a la base de datos</label>
                             <input
                               id="sync-code-input"
                               type="text"
+                              autoComplete="off"
+                              spellCheck={false}
                               value={syncCodeInput}
                               onChange={(e) => setSyncCodeInput(e.target.value.toUpperCase())}
-                              placeholder="Ej. FINCA-8K3P2M"
+                              placeholder="Ingresa el código único de tu finca"
                             />
                           </div>
 
@@ -3593,32 +3671,26 @@ export default function App() {
                             <button
                               type="button"
                               className="btn btn-primary"
+                              disabled={syncing}
                               onClick={async () => {
-                                await handleSaveSyncConfig(true);
-                                setEditingSyncCode(false);
-                                scheduleAutoSync(300);
+                                const targetCode = syncCodeInput.trim().toUpperCase();
+                                const ok = await handleSaveSyncConfig(true);
+                                if (ok) {
+                                  setEditingSyncCode(false);
+                                  await handleSyncNow(false, targetCode);
+                                }
                               }}
                             >
-                              <Check size={15} /> Conectar
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-secondary"
-                              onClick={() => {
-                                const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-                                const rand = Array.from({ length: 6 }, () =>
-                                  chars[Math.floor(Math.random() * chars.length)]
-                                ).join('');
-                                setSyncCodeInput(`FINCA-${rand}`);
-                              }}
-                            >
-                              <RefreshCw size={15} /> Código al azar
+                              <Check size={15} /> {syncing ? 'Verificando...' : 'Conectar'}
                             </button>
                             {syncCfg.syncCode && (
                               <button
                                 type="button"
                                 className="btn btn-secondary"
-                                onClick={() => setEditingSyncCode(false)}
+                                onClick={() => {
+                                  setSyncCodeInput(syncCfg.syncCode || '');
+                                  setEditingSyncCode(false);
+                                }}
                               >
                                 Cancelar
                               </button>
