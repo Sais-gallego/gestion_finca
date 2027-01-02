@@ -489,26 +489,33 @@ const APK_GITHUB_URL =
 const PC_GITHUB_RELEASES_URL =
   'https://github.com/Sais-gallego/gestion_finca/releases/latest';
 
-async function notifyAndroidUpcomingAbonos(alertas = []) {
+function parseLocalDateAt8AM(dateStr, offsetDays = 0) {
+  if (!dateStr) return null;
+  const parts = String(dateStr).split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+  const dt = new Date(parts[0], parts[1] - 1, parts[2] + offsetDays, 8, 0, 0, 0);
+  return dt;
+}
+
+function stableNotifId(key) {
+  let h = 0;
+  for (let i = 0; i < key.length; i += 1) {
+    h = (h * 31 + key.charCodeAt(i)) | 0;
+  }
+  return 2000 + (Math.abs(h) % 90000);
+}
+
+async function notifyUpcomingAbonos(alertas = []) {
   try {
-    const isNative =
-      typeof window !== 'undefined' &&
-      Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
-    if (!isNative || !Array.isArray(alertas)) return;
+    if (!Array.isArray(alertas) || alertas.length === 0) return;
 
     const upcoming = alertas.filter((a) => Number(a.dias_restantes) <= 7);
-    if (upcoming.length === 0) return;
-
-    const perm = await LocalNotifications.requestPermissions();
-    if (perm.display !== 'granted') return;
-
+    const todayKey = getLocalToday();
+    const cacheKey = `fc_notif_sent_${todayKey}`;
     const summaryKey = upcoming
       .map((a) => `${a.lote}:${a.proximo_abono}:${a.dias_restantes}`)
       .sort()
       .join('|');
-    const todayKey = new Date().toISOString().slice(0, 10);
-    const cacheKey = `fc_android_notif_${todayKey}`;
-    if (localStorage.getItem(cacheKey) === summaryKey) return;
 
     const lines = upcoming.slice(0, 4).map((a) => {
       const d = Number(a.dias_restantes);
@@ -517,17 +524,86 @@ async function notifyAndroidUpcomingAbonos(alertas = []) {
       return `${a.lote}: falta(n) ${d} día(s)`;
     });
 
-    await LocalNotifications.schedule({
-      notifications: [
-        {
+    const isAndroidNative =
+      typeof window !== 'undefined' &&
+      Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+
+    if (isAndroidNative) {
+      const perm = await LocalNotifications.requestPermissions();
+      if (perm.display !== 'granted') return;
+
+      // Cancelar recordatorios programados anteriores para evitar duplicados
+      try {
+        const pending = await LocalNotifications.getPending();
+        if (Array.isArray(pending?.notifications) && pending.notifications.length > 0) {
+          await LocalNotifications.cancel({
+            notifications: pending.notifications.map((n) => ({ id: n.id })),
+          });
+        }
+      } catch {
+        // Ignorar si no soporta getPending
+      }
+
+      const toSchedule = [];
+      const nowMs = Date.now();
+
+      // 1. Notificación inmediata (máx 1 vez al día por cada estado)
+      if (upcoming.length > 0 && localStorage.getItem(cacheKey) !== summaryKey) {
+        toSchedule.push({
           id: 1001,
           title: 'Recordatorio de Abonado — Finca Cafetera',
           body: lines.join(' · '),
-          schedule: { at: new Date(Date.now() + 1500) },
-        },
-      ],
-    });
-    localStorage.setItem(cacheKey, summaryKey);
+          schedule: { at: new Date(nowMs + 1500) },
+        });
+        localStorage.setItem(cacheKey, summaryKey);
+      }
+
+      // 2. Programar alarmas nativas automáticas (7 días antes y el mismo día a las 8:00 AM)
+      for (const a of alertas) {
+        const weekBefore = parseLocalDateAt8AM(a.proximo_abono, -7);
+        if (weekBefore && weekBefore.getTime() > nowMs + 60000) {
+          toSchedule.push({
+            id: stableNotifId(`7d:${a.lote}:${a.proximo_abono}`),
+            title: `Faltan 7 días para abonar ${a.lote}`,
+            body: `Próxima fecha: ${a.proximo_abono}. Prepara ${a.producto || 'el abono'}.`,
+            schedule: { at: weekBefore },
+          });
+        }
+        const dueDay = parseLocalDateAt8AM(a.proximo_abono, 0);
+        if (dueDay && dueDay.getTime() > nowMs + 60000) {
+          toSchedule.push({
+            id: stableNotifId(`0d:${a.lote}:${a.proximo_abono}`),
+            title: `Hoy toca abonar ${a.lote}`,
+            body: `Fecha programada: ${a.proximo_abono} (${a.producto || 'fertilización'}).`,
+            schedule: { at: dueDay },
+          });
+        }
+      }
+
+      if (toSchedule.length > 0) {
+        await LocalNotifications.schedule({ notifications: toSchedule.slice(0, 30) });
+      }
+      return;
+    }
+
+    // Notificación nativa en PC (Windows / Tauri / navegador)
+    if (
+      upcoming.length > 0 &&
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      localStorage.getItem(cacheKey) !== summaryKey
+    ) {
+      let permission = Notification.permission;
+      if (permission === 'default') {
+        permission = await Notification.requestPermission().catch(() => 'denied');
+      }
+      if (permission === 'granted') {
+        new Notification('Recordatorio de Abonado — Finca Cafetera', {
+          body: lines.join(' · '),
+        });
+        localStorage.setItem(cacheKey, summaryKey);
+      }
+    }
   } catch {
     // Ignorar si el dispositivo bloquea notificaciones
   }
@@ -764,7 +840,7 @@ export default function App() {
       ]);
       if (seq !== loadSeqRef.current) return;
       setResumen(resData);
-      notifyAndroidUpcomingAbonos(resData?.alertas_abonado || []);
+      notifyUpcomingAbonos(resData?.alertas_abonado || []);
       setTrabajadores(trabData);
       setRecolecciones(recData);
       setVentas(venData);
@@ -897,17 +973,31 @@ export default function App() {
         setCuotaModal(null);
       }
     };
+    const onVisibilityOrFocus = () => {
+      if (
+        typeof document !== 'undefined' &&
+        !document.hidden &&
+        typeof navigator !== 'undefined' &&
+        navigator.onLine &&
+        syncCodeRef.current.length >= 4 &&
+        !syncingRef.current
+      ) {
+        handleSyncNow(true);
+      }
+    };
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     window.addEventListener('fc:unauthorized', onUnauthorized);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     window.addEventListener('fc:offline-queued', onQueued);
     window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('visibilitychange', onVisibilityOrFocus);
+    window.addEventListener('focus', onVisibilityOrFocus);
 
     setPendingQueueCount(getOfflineQueue().length);
     initStartup();
 
-    // Sincronización automática en tiempo real cada 4 segundos cuando hay conexión y código válido
+    // Sincronización adaptativa de bajo consumo cada 8 segundos (solo con pantalla activa e internet)
     const rtTimer = setInterval(() => {
       if (
         typeof navigator !== 'undefined' &&
@@ -918,7 +1008,7 @@ export default function App() {
       ) {
         handleSyncNow(true);
       }
-    }, 4000);
+    }, 8000);
 
     return () => {
       clearInterval(rtTimer);
@@ -929,6 +1019,8 @@ export default function App() {
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('fc:offline-queued', onQueued);
       window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+      window.removeEventListener('focus', onVisibilityOrFocus);
     };
   }, []);
 
@@ -1049,12 +1141,17 @@ export default function App() {
     if (!silent) setSyncing(true);
     try {
       const res = await api.syncNow(isLocalHostRef.current || appInfo.isLocalHost, code);
-      setSyncCfg((prev) => ({ ...prev, syncCode: code, enabled: true, lastSyncAt: res.lastSyncAt || new Date().toISOString() }));
+      const hadChanges = Boolean(res?.pulledCount > 0 || res?.pushedCount > 0 || res?.pulledSnapshot || res?.pushed);
       setPendingQueueCount(getOfflineQueue().length);
+      if (hadChanges || !silent) {
+        setSyncCfg((prev) => ({ ...prev, syncCode: code, enabled: true, lastSyncAt: res.lastSyncAt || new Date().toISOString() }));
+      }
       if (!silent) {
         showNotice('success', 'Conectado y datos actualizados.');
       }
-      loadAll(desde, hasta, { silent: true });
+      if (hadChanges || !silent) {
+        loadAll(desde, hasta, { silent: true });
+      }
     } catch (err) {
       if (/inválido|incorrecto/i.test(err?.message || '')) {
         syncCodeRef.current = '';

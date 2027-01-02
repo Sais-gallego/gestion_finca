@@ -1378,7 +1378,9 @@ export async function syncMobileWithSupabase(syncCodeOverride = '') {
   }
 
   const lastSyncAt = new Date().toISOString();
-  saveLocalSyncConfig({ syncCode, lastSyncAt, supabaseUrl, supabaseKey });
+  if (pushedCount > 0 || pulledSnapshot || !cfg.lastSyncAt) {
+    saveLocalSyncConfig({ syncCode, lastSyncAt, supabaseUrl, supabaseKey });
+  }
 
   return {
     ok: true,
@@ -1587,7 +1589,9 @@ export async function syncPcLocalWithSupabase(syncCodeOverride = '') {
   }
 
   const lastSyncAt = new Date().toISOString();
-  saveLocalSyncConfig({ syncCode, lastSyncAt, supabaseUrl, supabaseKey });
+  if (pulledCount > 0 || shouldPush || !cfg.lastSyncAt) {
+    saveLocalSyncConfig({ syncCode, lastSyncAt, supabaseUrl, supabaseKey });
+  }
 
   return {
     ok: true,
